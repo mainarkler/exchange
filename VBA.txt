@@ -1,0 +1,166 @@
+Option Explicit
+Sub FillFreeLimit()
+    Dim wbMain As Workbook
+    Dim wsReq As Worksheet
+    Dim wbIss As Workbook
+    Dim wsEPL As Worksheet
+    Dim wsCL As Worksheet
+    Dim folderPath As String
+    Dim filePath As String
+    Dim lastRow As Long
+    Dim i As Long
+    Dim colEmitent As Long
+    Dim colEmitentID As Long
+    Dim colISIN As Long
+    Dim colType As Long
+    Dim colPIssuer As Long
+    Dim colFreeLimit As Long
+    Dim dictEPL As Object
+    Dim dictCL As Object
+    Dim secType As String
+    Dim isinVal As String
+    Dim issuerVal As String
+    Set wbMain = ThisWorkbook
+    Set wsReq = wbMain.Worksheets("Limit_reqest")
+    filePath = Application.GetOpenFilename( _
+                FileFilter:="Excel files (*.xls*), *.xls*", _
+                Title:="Âûáåðèòå ôàéë issuers")
+    If filePath = "False" Then Exit Sub
+    Application.ScreenUpdating = False
+    Application.DisplayAlerts = False
+    Set wbIss = Workbooks.Open(CStr(filePath), ReadOnly:=True)
+    Set wsEPL = wbIss.Worksheets("EPL2")
+    Set wsCL = wbIss.Worksheets("CLCRED2")
+    colEmitent = GetColumnByHeader(wsReq, "emitent")
+    colEmitentID = GetColumnByHeader(wsReq, "emitent_ID")
+    colISIN = GetColumnByHeader(wsReq, "isin")
+    colType = GetColumnByHeader(wsReq, "òèï")
+    colPIssuer = GetColumnByHeader(wsReq, "P_issuer")
+    If colISIN = 0 Or colType = 0 Or colPIssuer = 0 Then
+        wbIss.Close False
+        MsgBox "Íå íàéäåíû íåîáõîäèìûå ñòîëáöû íà ëèñòå Limit_reqest.", vbCritical
+        Exit Sub
+    End If
+    colFreeLimit = GetColumnByHeader(wsReq, "Ñâîáîäíûé ëèìèò")
+    If colFreeLimit = 0 Then
+        colFreeLimit = wsReq.Cells(1, wsReq.Columns.Count).End(xlToLeft).Column + 1
+        wsReq.Cells(1, colFreeLimit).Value = "Ñâîáîäíûé ëèìèò"
+    End If
+    Set dictEPL = CreateObject("Scripting.Dictionary")
+    Set dictCL = CreateObject("Scripting.Dictionary")
+    LoadEPLData wsEPL, dictEPL
+    LoadCLCREDData wsCL, dictCL
+    lastRow = wsReq.Cells(wsReq.Rows.Count, colType).End(xlUp).Row
+    For i = 2 To lastRow
+        secType = Trim(CStr(wsReq.Cells(i, colType).Value))
+        wsReq.Cells(i, colFreeLimit).Value = 0
+        Select Case secType
+            Case "Àêöèÿ", "ÏÈÔ"
+                isinVal = Trim(CStr(wsReq.Cells(i, colISIN).Value))
+                If isinVal <> "" Then
+                    If dictEPL.Exists(isinVal) Then
+                        wsReq.Cells(i, colFreeLimit).Value = dictEPL(isinVal)
+                    End If
+                End If
+            Case "Îáëèãàöèÿ"
+                issuerVal = Trim(CStr(wsReq.Cells(i, colPIssuer).Value))
+                If issuerVal <> "" Then
+                    If dictCL.Exists(issuerVal) Then
+                        wsReq.Cells(i, colFreeLimit).Value = dictCL(issuerVal)
+                    End If
+                End If
+        End Select
+    Next i
+    wbIss.Close False
+    Application.DisplayAlerts = True
+    Application.ScreenUpdating = True
+    MsgBox "Çàïîëíåíèå çàâåðøåíî.", vbInformation
+End Sub
+Private Function GetLatestIssuersFile(folderPath As String) As String
+    Dim f As String
+    Dim bestFile As String
+    Dim bestDate As String
+    Dim dt As String
+    f = Dir(folderPath & "issuers*.*")
+    Do While f <> ""
+        dt = ExtractDateFromName(f)
+        If dt <> "" Then
+            If dt > bestDate Then
+                bestDate = dt
+                bestFile = folderPath & f
+            End If
+        End If
+        f = Dir
+    Loop
+    GetLatestIssuersFile = bestFile
+End Function
+Private Function ExtractDateFromName(fileName As String) As String
+    Dim i As Long
+    Dim s As String
+    For i = 1 To Len(fileName) - 7
+        s = Mid(fileName, i, 8)
+        If IsNumeric(s) Then
+            ExtractDateFromName = s
+            Exit Function
+        End If
+    Next i
+    ExtractDateFromName = ""
+End Function
+Private Function GetColumnByHeader(ws As Worksheet, headerName As String) As Long
+    Dim lastCol As Long
+    Dim c As Long
+    lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    For c = 1 To lastCol
+        If Trim(CStr(ws.Cells(1, c).Value)) = headerName Then
+            GetColumnByHeader = c
+            Exit Function
+        End If
+    Next c
+    GetColumnByHeader = 0
+End Function
+Private Sub LoadEPLData(ws As Worksheet, dict As Object)
+    Dim colISIN As Long
+    Dim colFreeLimit As Long
+    Dim lastRow As Long
+    Dim i As Long
+    Dim isinVal As String
+    Dim freeVal As Variant
+    colISIN = GetColumnByHeader(ws, "ISIN")
+    colFreeLimit = GetColumnByHeader(ws, "FreeLimit")
+    If colISIN = 0 Or colFreeLimit = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, colISIN).End(xlUp).Row
+    For i = 2 To lastRow
+        isinVal = Trim(CStr(ws.Cells(i, colISIN).Value))
+        If isinVal <> "" Then
+            freeVal = ws.Cells(i, colFreeLimit).Value
+            If Trim(CStr(freeVal)) <> "" Then
+                If Not dict.Exists(isinVal) Then
+                    dict.Add isinVal, freeVal
+                End If
+            End If
+        End If
+    Next i
+End Sub
+Private Sub LoadCLCREDData(ws As Worksheet, dict As Object)
+    Dim colIssuer As Long
+    Dim colFreeLimit As Long
+    Dim lastRow As Long
+    Dim i As Long
+    Dim issuerVal As String
+    Dim freeVal As Variant
+    colIssuer = GetColumnByHeader(ws, "Issuer")
+    colFreeLimit = GetColumnByHeader(ws, "FreeLimit")
+    If colIssuer = 0 Or colFreeLimit = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
+    For i = 2 To lastRow
+        freeVal = ws.Cells(i, colFreeLimit).Value
+        If Trim(CStr(freeVal)) <> "" Then
+            issuerVal = Trim(CStr(ws.Cells(i, colIssuer).Value))
+            If issuerVal <> "" Then
+                If Not dict.Exists(issuerVal) Then
+                    dict.Add issuerVal, freeVal
+                End If
+            End If
+        End If
+    Next i
+End Sub
