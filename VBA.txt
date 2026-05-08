@@ -27,7 +27,7 @@ Sub FillFreeLimit()
     Dim issuerVal As String
 
     Set wbMain = ThisWorkbook
-    Set wsReq = wbMain.Worksheets("Limit_request")
+    Set wsReq = wbMain.Worksheets("Limit_reqest")
 
     ' === выбор файла issuers ===
     filePath = Application.GetOpenFilename( _
@@ -243,3 +243,5 @@ Private Function GetColumnByHeader(ws As Worksheet, headerName As String) As Lon
     GetColumnByHeader = 0
 
 End Function
+
+
