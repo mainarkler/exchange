@@ -72,7 +72,7 @@ Sub FillFreeLimit()
     colType = GetColumnByHeader(wsReq, "тип")
     colPIssuer = GetColumnByHeader(wsReq, "P_issuer")
 
-    colCost = GetColumnByHeader(wsReq, "Стоимость в рублях")
+    colCost = GetColumnByHeader(wsReq, "стоимость в рублях")
     colEmitent = GetColumnByHeader(wsReq, "emitent_ID")
 
     If colISIN = 0 Or colType = 0 Or colPIssuer = 0 Then
