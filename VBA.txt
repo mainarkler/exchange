@@ -82,11 +82,11 @@ Sub FillFreeLimit()
     End If
 
     ' === Free Limit ===
-    colFreeLimit = GetColumnByHeader(wsReq, "Свободный лимит")
+    colFreeLimit = GetColumnByHeader(wsReq, "Свободный лимит млн руб")
 
     If colFreeLimit = 0 Then
         colFreeLimit = wsReq.Cells(1, wsReq.Columns.Count).End(xlToLeft).Column + 1
-        wsReq.Cells(1, colFreeLimit).Value = "Свободный лимит"
+        wsReq.Cells(1, colFreeLimit).Value = "Свободный лимит млн руб"
     End If
 
     ' === Прирост утилизации ===
