@@ -21,10 +21,15 @@ Sub FillFreeLimit()
     Dim colUtil As Long
     Dim colCost As Long
     Dim colEmitent As Long
+    ' --- Новые колонки ---
+    Dim colIndustry As Long, colIndPct As Long, colIndCheck As Long
 
     Dim dictEPL As Object
     Dim dictCL As Object
     Dim dictBondSum As Object
+    ' --- Новые словари ---
+    Dim dictIndLimits As Object  ' Справочник лимитов (из ТЗ)
+    Dim dictIndSum As Object     ' Фактическая сумма по каждой отрасли
 
     Dim secType As String
     Dim isinVal As String
@@ -34,6 +39,12 @@ Sub FillFreeLimit()
     Dim freeLim As Double
     Dim costVal As Double
     Dim util As Double
+    
+    ' --- Новые переменные для отраслей ---
+    Dim industryVal As String
+    Dim totalPortfolioCost As Double
+    Dim indFactPct As Double
+    Dim indLimitPct As Double
 
     Set wbMain = ThisWorkbook
     Set wsReq = wbMain.Worksheets("Limit_reqest")
@@ -71,77 +82,127 @@ Sub FillFreeLimit()
     colISIN = GetColumnByHeader(wsReq, "isin")
     colType = GetColumnByHeader(wsReq, "тип")
     colPIssuer = GetColumnByHeader(wsReq, "P_issuer")
-
     colCost = GetColumnByHeader(wsReq, "стоимость в рублях")
     colEmitent = GetColumnByHeader(wsReq, "emitent_ID")
 
-    If colISIN = 0 Or colType = 0 Or colPIssuer = 0 Then
-        MsgBox "Не найдены обязательные столбцы", vbCritical
+    If colISIN = 0 Or colType = 0 Or colPIssuer = 0 Or colCost = 0 Or colEmitent = 0 Then
+        MsgBox "Не найдены обязательные столбцы (isin, тип, P_issuer, стоимость в рублях, emitent_ID)", vbCritical
         wbIss.Close False
         Exit Sub
     End If
 
-    ' === Free Limit ===
+    ' === Проверка / Создание колонок для выгрузки результатов ---
     colFreeLimit = GetColumnByHeader(wsReq, "Свободный лимит млн руб")
-
     If colFreeLimit = 0 Then
         colFreeLimit = wsReq.Cells(1, wsReq.Columns.Count).End(xlToLeft).Column + 1
         wsReq.Cells(1, colFreeLimit).Value = "Свободный лимит млн руб"
     End If
 
-    ' === Прирост утилизации ===
     colUtil = GetColumnByHeader(wsReq, "Прирост утилизации")
-
     If colUtil = 0 Then
         colUtil = wsReq.Cells(1, wsReq.Columns.Count).End(xlToLeft).Column + 1
         wsReq.Cells(1, colUtil).Value = "Прирост утилизации"
     End If
 
-    If colCost = 0 Or colEmitent = 0 Then
-        MsgBox "Не найдены столбцы Стоимость в рублях или emitent_ID", vbCritical
-        wbIss.Close False
-        Exit Sub
+    colIndustry = GetColumnByHeader(wsReq, "Отрасль")
+    If colIndustry = 0 Then
+        colIndustry = wsReq.Cells(1, wsReq.Columns.Count).End(xlToLeft).Column + 1
+        wsReq.Cells(1, colIndustry).Value = "Отрасль"
     End If
 
-    ' === словари ===
+    colIndPct = GetColumnByHeader(wsReq, "Доля отрасли в портфеле")
+    If colIndPct = 0 Then
+        colIndPct = wsReq.Cells(1, wsReq.Columns.Count).End(xlToLeft).Column + 1
+        wsReq.Cells(1, colIndPct).Value = "Доля отрасли в портфеле"
+    End If
+
+    colIndCheck = GetColumnByHeader(wsReq, "Проверка лимита отрасли")
+    If colIndCheck = 0 Then
+        colIndCheck = wsReq.Cells(1, wsReq.Columns.Count).End(xlToLeft).Column + 1
+        wsReq.Cells(1, colIndCheck).Value = "Проверка лимита отрасли"
+    End If
+
+    ' === Инициализация словарей ===
     Set dictEPL = CreateObject("Scripting.Dictionary")
     Set dictCL = CreateObject("Scripting.Dictionary")
     Set dictBondSum = CreateObject("Scripting.Dictionary")
+    Set dictIndSum = CreateObject("Scripting.Dictionary")
+    Set dictIndLimits = CreateObject("Scripting.Dictionary")
 
+    ' === Заполнение справочника лимитов отраслей ===
+    dictIndLimits.Add NormalizeKey("Финансовые институты"), 0.2
+    dictIndLimits.Add NormalizeKey("Банки"), 0.35
+    dictIndLimits.Add NormalizeKey("Государственные облигации"), 1#
+    dictIndLimits.Add NormalizeKey("Транспорт"), 0.5
+    dictIndLimits.Add NormalizeKey("Нефтегазовая отрасль"), 0.5
+    dictIndLimits.Add NormalizeKey("Энергетика"), 0.5
+    dictIndLimits.Add NormalizeKey("Связь и телекоммуникация"), 0.5
+    dictIndLimits.Add NormalizeKey("Металлургия"), 0.5
+    dictIndLimits.Add NormalizeKey("Химическая и нефтехимическая промышленность"), 0.5
+    dictIndLimits.Add NormalizeKey("Торговля и ритэйл"), 0.35
+    dictIndLimits.Add NormalizeKey("Другие отрасли"), 0.2
+    dictIndLimits.Add NormalizeKey("Облигации Субъектов РФ"), 0.5
+    dictIndLimits.Add NormalizeKey("Строительство и девелопмент"), 0.2
+    dictIndLimits.Add NormalizeKey("Пищевая промышленность"), 0.2
+    dictIndLimits.Add NormalizeKey("Машиностроение"), 0.2
+    dictIndLimits.Add NormalizeKey("Информационные и высокие технологии"), 0.2
+    dictIndLimits.Add NormalizeKey("Фармацевтика и здравоохранение"), 0.2
+    dictIndLimits.Add NormalizeKey("Горнодобывающая промышленность"), 0.2
+
+    ' Загружаем данные из файла issuers
     LoadEPLData wsEPL, dictEPL
-    LoadCLCREDData wsCL, dictCL
+    LoadCLCREDData wsCL, dictCL ' Использует обновленную логику с массивом Array(FreeLimit, Отрасль)
 
-    ' === 1 PASS: сумма облигаций по emitent ===
     lastRow = wsReq.Cells(wsReq.Rows.Count, colType).End(xlUp).Row
 
+    ' ========================================================
+    ' === 1 PASS: Расчет общих сумм портфеля, эмитентов и отраслей ===
+    ' ========================================================
+    totalPortfolioCost = 0
+    
     For i = 2 To lastRow
-
         secType = NormalizeKey(wsReq.Cells(i, colType).Value)
+        costVal = Val(wsReq.Cells(i, colCost).Value)
+        
+        ' Считаем полную стоимость портфеля (все активы: АКЦИИ, ПИФы, ОБЛИГАЦИИ)
+        totalPortfolioCost = totalPortfolioCost + costVal
 
         If secType = "ОБЛИГАЦИЯ" Then
-
+            ' 1. Сумма по эмитентам
             emId = NormalizeKey(wsReq.Cells(i, colEmitent).Value)
-            costVal = Val(wsReq.Cells(i, colCost).Value)
-
             If emId <> "" Then
-                If dictBondSum.Exists(emId) Then
-                    dictBondSum(emId) = dictBondSum(emId) + costVal
-                Else
-                    dictBondSum.Add emId, costVal
-                End If
+                dictBondSum(emId) = dictBondSum(emId) + costVal
             End If
 
+            ' 2. Сумма по отраслям облигаций
+            issuerVal = NormalizeKey(wsReq.Cells(i, colPIssuer).Value)
+            
+            ' Ищем отрасль в словаре CLCRED, куда мы её предварительно сохранили
+            If dictCL.Exists(issuerVal) Then
+                industryVal = NormalizeKey(dictCL(issuerVal)(1)) ' Индекс 1 — Отрасль
+                
+                ' Если отрасли нет в нашем лимитном справочнике, относим к "Другие отрасли"
+                If Not dictIndLimits.Exists(industryVal) Then industryVal = NormalizeKey("Другие отрасли")
+                
+                ' Аккумулируем стоимость по отрасли
+                dictIndSum(industryVal) = dictIndSum(industryVal) + costVal
+            End If
         End If
-
     Next i
 
-    ' === основной цикл ===
+    ' ========================================================
+    ' === ОСНОВНОЙ ЦИКЛ ===
+    ' ========================================================
     For i = 2 To lastRow
 
         secType = NormalizeKey(wsReq.Cells(i, colType).Value)
 
+        ' Зануляем ячейки по умолчанию перед расчетом
         wsReq.Cells(i, colFreeLimit).Value = 0
         wsReq.Cells(i, colUtil).Value = 0
+        wsReq.Cells(i, colIndustry).Value = ""
+        wsReq.Cells(i, colIndPct).Value = ""
+        wsReq.Cells(i, colIndCheck).Value = ""
 
         Select Case secType
 
@@ -170,26 +231,55 @@ Sub FillFreeLimit()
 
                 issuerVal = NormalizeKey(wsReq.Cells(i, colPIssuer).Value)
 
+                ' Проверяем наличие эмитента в словаре CLCRED
                 If dictCL.Exists(issuerVal) Then
-                    wsReq.Cells(i, colFreeLimit).Value = dictCL(issuerVal)
-                Else
-                    Log wsLog, logRow, i, secType, issuerVal, "NOT FOUND IN CLCRED2"
-                End If
-
-                emId = NormalizeKey(wsReq.Cells(i, colEmitent).Value)
-                freeLim = Val(wsReq.Cells(i, colFreeLimit).Value)
-
-                If freeLim <> 0 Then
-                    If dictBondSum.Exists(emId) Then
-                        util = dictBondSum(emId) / (freeLim * 1000000)
+                    ' Извлекаем FreeLimit (Индекс 0) и Отрасль (Индекс 1)
+                    wsReq.Cells(i, colFreeLimit).Value = dictCL(issuerVal)(0)
+                    
+                    ' Подтягиваем название отрасли на лист для наглядности
+                    Dim rawIndustryName As String
+                    rawIndustryName = dictCL(issuerVal)(1)
+                    wsReq.Cells(i, colIndustry).Value = rawIndustryName
+                    
+                    ' Нормализуем для работы со словарями сумм и лимитов
+                    industryVal = NormalizeKey(rawIndustryName)
+                    If Not dictIndLimits.Exists(industryVal) Then industryVal = NormalizeKey("Другие отрасли")
+                    
+                ' --- РАСЧЕТ И ПРОВЕРКА ОТРАСЛИ ---
+                If totalPortfolioCost > 0 Then
+                    ' Фактический процент отрасли от всего портфеля
+                    indFactPct = dictIndSum(industryVal) / totalPortfolioCost
+                    wsReq.Cells(i, colIndPct).Value = indFactPct
+                    
+                    ' Лимитный процент из справочника
+                    indLimitPct = dictIndLimits(industryVal)
+                    
+                    ' Сравнение лимита
+                    If indFactPct > indLimitPct Then
+                        wsReq.Cells(i, colIndCheck).Value = "Превышен лимит отрасли (Макс: " & Format(indLimitPct, "0%") & ")"
                     Else
-                        util = 0
+                        wsReq.Cells(i, colIndCheck).Value = "В пределах лимита"
                     End If
+                End If
+            Else
+                Log wsLog, logRow, i, secType, issuerVal, "NOT FOUND IN CLCRED2"
+            End If
+
+            ' Расчет утилизации по эмитенту (старая логика)
+            emId = NormalizeKey(wsReq.Cells(i, colEmitent).Value)
+            freeLim = Val(wsReq.Cells(i, colFreeLimit).Value)
+
+            If freeLim <> 0 Then
+                If dictBondSum.Exists(emId) Then
+                    util = dictBondSum(emId) / (freeLim * 1000000)
                 Else
                     util = 0
                 End If
-
-                wsReq.Cells(i, colUtil).Value = util
+            Else
+                util = 0
+            End If
+            
+            wsReq.Cells(i, colUtil).Value = util
 
         End Select
 
@@ -268,14 +358,17 @@ End Sub
 ' =========================
 Private Sub LoadCLCREDData(ws As Worksheet, dict As Object)
 
-    Dim colIssuer As Long, colFreeLimit As Long
+    Dim colIssuer As Long, colFreeLimit As Long, colIndustry As Long
     Dim lastRow As Long, i As Long
-    Dim issuerVal As String, freeVal As Variant
+    Dim issuerVal As String, freeVal As Variant, industryVal As Variant
 
+    ' Находим столбцы по заголовкам
     colIssuer = GetColumnByHeader(ws, "Issuer")
     colFreeLimit = GetColumnByHeader(ws, "FreeLimit")
+    colIndustry = GetColumnByHeader(ws, "Отрасль")
 
-    If colIssuer = 0 Or colFreeLimit = 0 Then Exit Sub
+    ' Если хоть один важный столбец не найден — выходим
+    If colIssuer = 0 Or colFreeLimit = 0 Or colIndustry = 0 Then Exit Sub
 
     lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
 
@@ -289,7 +382,14 @@ Private Sub LoadCLCREDData(ws As Worksheet, dict As Object)
 
             If issuerVal <> "" Then
                 If Not dict.Exists(issuerVal) Then
-                    dict.Add issuerVal, freeVal
+                    
+                    ' Считываем значение отрасли из той же строки
+                    industryVal = ws.Cells(i, colIndustry).Value
+                    
+                    ' Сохраняем оба значения в виде массива:
+                    ' Индекс 0 — FreeLimit, Индекс 1 — Отрасль
+                    dict.Add issuerVal, Array(freeVal, industryVal)
+                    
                 End If
             End If
 
