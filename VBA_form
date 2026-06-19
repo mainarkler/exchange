@@ -1,0 +1,447 @@
+Option Explicit
+
+Private Sub CheckBox2_Click()
+
+End Sub
+
+' ========================================================
+' КНОПКА 1 НА ЮЗЕРФОРМЕ: ЗАГРУЗИТЬ ПОРТФЕЛЬ
+' ========================================================
+Private Sub CommandButton1_Click()
+    Dim wbMain As Workbook
+    Dim wsDest As Worksheet
+    Dim wbSource As Workbook
+    Dim wsSource As Worksheet
+    Dim filePath As Variant
+
+    Set wbMain = ThisWorkbook
+    
+    ' Проверяем, существует ли целевой лист
+    On Error Resume Next
+    Set wsDest = wbMain.Worksheets("Портфель")
+    On Error GoTo 0
+    
+    If wsDest Is Nothing Then
+        MsgBox "В главном файле не найден лист с именем 'Портфель'!", vbCritical, "Ошибка"
+        Exit Sub
+    End If
+
+    ' Запрашиваем файл портфеля у пользователя
+    filePath = Application.GetOpenFilename( _
+                FileFilter:="Excel files (*.xls*), *.xls*", _
+                Title:="Выберите файл с исходным портфелем")
+
+    If filePath = "False" Then Exit Sub
+
+    Application.ScreenUpdating = False
+    Application.DisplayAlerts = False
+
+    ' Открываем исходный файл
+    Set wbSource = Workbooks.Open(CStr(filePath), ReadOnly:=True)
+    
+    ' Ищем лист "Портфель" или берем самый первый лист
+    On Error Resume Next
+    Set wsSource = wbSource.Worksheets("Портфель")
+    On Error GoTo 0
+    If wsSource Is Nothing Then Set wsSource = wbSource.Worksheets(1)
+
+    ' Очищаем старый портфель в главном файле
+    wsDest.Cells.Clear
+
+    ' Изменение: копируем ВСЕ используемые ячейки листа (UsedRange)
+    ' Это решает проблему пустых или объединенных ячеек в первой строке
+    wsSource.UsedRange.Copy Destination:=wsDest.Range("A1")
+
+    ' Закрываем исходный файл без сохранения
+    wbSource.Close False
+
+    Application.DisplayAlerts = True
+    Application.ScreenUpdating = True
+
+    MsgBox "Портфель успешно загружен на лист 'Портфель'!", vbInformation, "Загрузка завершена"
+End Sub
+
+
+' ========================================================
+' КНОПКА 2: РАССЧИТАТЬ ЛИМИТ
+' ========================================================
+Private Sub CommandButton2_Click()
+    Dim wbMain As Workbook
+    Dim wsReq As Worksheet
+    Dim wbIss As Workbook, wsEPL As Worksheet, wsCL As Worksheet
+    Dim wsLog As Worksheet
+
+    Dim issPath As String
+    Dim lastRow As Long, i As Long, logRow As Long, iRow As Long, startRow As Long
+
+    Dim colISIN As Long, colType As Long, colPIssuer As Long
+    Dim colFreeLimit As Long, colUtil As Long, colCost As Long, colEmitent As Long
+    Dim colIndustry As Long, colIndPct As Long, colIndCheck As Long
+
+    Dim dictEPL As Object, dictCL As Object, dictBondSum As Object
+    Dim dictIndLimits As Object, dictIndSum As Object
+
+    Dim secType As String, isinVal As String, issuerVal As String
+    Dim emId As String, industryVal As String, rawIndustryName As String
+    Dim freeLim As Double, costVal As Double, util As Double
+    Dim totalPortfolioCost As Double, indFactPct As Double, indLimitPct As Double
+
+    Set wbMain = ThisWorkbook
+    Set wsReq = wbMain.Worksheets("Портфель")
+
+    ' Быстрая проверка на наличие хоть каких-то данных в листе
+    If wsReq.Cells(1, 1).Value = "" And wsReq.Cells(2, 1).Value = "" Then
+        MsgBox "Лист 'Портфель' пуст! Сначала загрузите портфель первой кнопкой.", vbExclamation, "Внимание"
+        Exit Sub
+    End If
+
+    ' Запрос файла лимитов
+    issPath = Application.GetOpenFilename( _
+                FileFilter:="Excel files (*.xls*), *.xls*", _
+                Title:="Выберите файл issuers (CLCRED2 / EPL2)")
+    If issPath = "False" Then Exit Sub
+
+    Application.ScreenUpdating = False
+    Application.DisplayAlerts = False
+
+    Set wbIss = Workbooks.Open(CStr(issPath), ReadOnly:=True)
+    Set wsEPL = wbIss.Worksheets("EPL2")
+    Set wsCL = wbIss.Worksheets("CLCRED2")
+
+    ' Настройка лога ошибок
+    On Error Resume Next
+    Set wsLog = wbMain.Worksheets("Log_FreeLimit")
+    On Error GoTo 0
+    If wsLog Is Nothing Then
+        Set wsLog = wbMain.Worksheets.Add(After:=wsReq)
+        wsLog.Name = "Log_FreeLimit"
+    End If
+    wsLog.Cells.Clear
+    wsLog.Range("A1:D1").Value = Array("Row", "Type", "Key", "Status")
+    logRow = 2
+
+    ' === ДИНАМИЧЕСКИЙ ПОИСК ТАБЛИЦЫ ИНСТРУМЕНТОВ ===
+    startRow = 0
+    For iRow = 1 To 150 ' Ищем ключевое слово в первом столбце
+        If Trim(LCase(CStr(wsReq.Cells(iRow, 1).Value))) = "инструменты" Then
+            startRow = iRow + 1 ' Строка заголовков находится сразу под словом "Инструменты"
+            Exit For
+        End If
+    Next iRow
+
+    If startRow = 0 Then
+        MsgBox "Критическая ошибка: в колонке А не найдена строка-маркер 'Инструменты'!", vbCritical, "Ошибка структуры листа"
+        wbIss.Close False
+        GoTo CleanUp
+    End If
+
+    ' === ОПРЕДЕЛЕНИЕ СТОЛБЦОВ ТАБЛИЦЫ ===
+    colISIN = GetColumnByRowHeader(wsReq, startRow, "ISIN")
+    colType = GetColumnByRowHeader(wsReq, startRow, "Тип")
+    
+    colPIssuer = GetColumnByRowHeader(wsReq, startRow, "P_issuer")
+    If colPIssuer = 0 Then colPIssuer = GetColumnByRowHeader(wsReq, startRow, "P_issuer")
+    
+    colEmitent = GetColumnByRowHeader(wsReq, startRow, "emitent_ID")
+    
+    ' Гибкий поиск стоимости (сначала точный, затем по началу фразы)
+    colCost = GetColumnByRowHeader(wsReq, startRow, "Стоимость инструмента, RUB")
+    If colCost = 0 Then colCost = GetColumnByRowHeader(wsReq, startRow, "Стоимость инструмента")
+
+    ' Выделяем целевые аналитические столбцы (куда макрос будет писать результаты)
+    ' Если они создаются динамически — укажите ваши названия или найдите их аналогично
+    colFreeLimit = GetColumnByRowHeader(wsReq, startRow, "FreeLimit")
+    If colFreeLimit = 0 Then colFreeLimit = GetColumnByRowHeader(wsReq, startRow, "Свободный лимит")
+    colUtil = GetColumnByRowHeader(wsReq, startRow, "Утилизация")
+    colIndustry = GetColumnByRowHeader(wsReq, startRow, "Отрасль")
+    colIndPct = GetColumnByRowHeader(wsReq, startRow, "Доля отрасли")
+    colIndCheck = GetColumnByRowHeader(wsReq, startRow, "Проверка отрасли")
+
+    ' Проверка наличия обязательных исходных столбцов
+    If colISIN = 0 Or colType = 0 Or colPIssuer = 0 Or colCost = 0 Or colEmitent = 0 Then
+        MsgBox "В таблице 'Инструменты' (строка " & startRow & ") не найдены обязательные столбцы!" & vbCrLf & _
+               "Убедитесь в правильности названий: ISIN, Тип, P_issuer, emitent_ID, Стоимость инструмента.", vbCritical, "Ошибка"
+        wbIss.Close False
+        GoTo CleanUp
+    End If
+
+    ' === ИНИЦИАЛИЗАЦИЯ СЛОВАРЕЙ И ЛИМИТОВ ===
+    Set dictEPL = CreateObject("Scripting.Dictionary")
+    Set dictCL = CreateObject("Scripting.Dictionary")
+    Set dictBondSum = CreateObject("Scripting.Dictionary")
+    Set dictIndSum = CreateObject("Scripting.Dictionary")
+    Set dictIndLimits = CreateObject("Scripting.Dictionary")
+
+    dictIndLimits.Add NormalizeKey("Финансовые институты"), 0.2
+    dictIndLimits.Add NormalizeKey("Банки"), 0.35
+    dictIndLimits.Add NormalizeKey("Государственные облигации"), 1#
+    dictIndLimits.Add NormalizeKey("Транспорт"), 0.5
+    dictIndLimits.Add NormalizeKey("Нефтегазовая отрасль"), 0.5
+    dictIndLimits.Add NormalizeKey("Энергетика"), 0.5
+    dictIndLimits.Add NormalizeKey("Связь и телекоммуникация"), 0.5
+    dictIndLimits.Add NormalizeKey("Металлургия"), 0.5
+    dictIndLimits.Add NormalizeKey("Химическая и нефтехимическая промышленность"), 0.5
+    dictIndLimits.Add NormalizeKey("Торговля и ритэйл"), 0.35
+    dictIndLimits.Add NormalizeKey("Другие отрасли"), 0.2
+    dictIndLimits.Add NormalizeKey("Облигации Субъектов РФ"), 0.5
+    dictIndLimits.Add NormalizeKey("Строительство и девелопмент"), 0.2
+    dictIndLimits.Add NormalizeKey("Пищевая промышленность"), 0.2
+    dictIndLimits.Add NormalizeKey("Машиностроение"), 0.2
+    dictIndLimits.Add NormalizeKey("Информационные и высокие технологии"), 0.2
+    dictIndLimits.Add NormalizeKey("Фармацевтика и здравоохранение"), 0.2
+    dictIndLimits.Add NormalizeKey("Горнодобывающая промышленность"), 0.2
+
+    ' Загружаем внешние лимиты (указываем 1 строку шапки для этих файлов)
+    LoadEPLData wsEPL, dictEPL, 1
+    LoadCLCREDData wsCL, dictCL, 1
+    
+    wbIss.Close False ' Файл лимитов больше не нужен, закрываем его
+
+    ' Находим последнюю заполненную строку таблицы инструментов по колонке "Тип"
+    lastRow = wsReq.Cells(wsReq.Rows.Count, colType).End(xlUp).Row
+    totalPortfolioCost = 0
+    
+    ' === 1 ПРОХОД: Сбор суммарных стоимостей и агрегаций ===
+    For i = (startRow + 1) To lastRow
+        secType = NormalizeKey(wsReq.Cells(i, colType).Value)
+        
+        If secType <> "" Then
+            costVal = val(wsReq.Cells(i, colCost).Value)
+            totalPortfolioCost = totalPortfolioCost + costVal
+
+            If secType = "ОБЛИГАЦИЯ" Then
+                emId = NormalizeKey(wsReq.Cells(i, colEmitent).Value)
+                If emId <> "" Then
+                    dictBondSum(emId) = dictBondSum(emId) + costVal
+                End If
+
+                If CheckBox2.Value = False Then
+                    issuerVal = NormalizeKey(wsReq.Cells(i, colPIssuer).Value)
+                    If dictCL.Exists(issuerVal) Then
+                        industryVal = NormalizeKey(dictCL(issuerVal)(1))
+                        If Not dictIndLimits.Exists(industryVal) Then industryVal = NormalizeKey("Другие отрасли")
+                        dictIndSum(industryVal) = dictIndSum(industryVal) + costVal
+                    End If
+                End If
+            End If
+        End If
+    Next i
+
+    ' === 2 ПРОХОД: Расчет лимитов, отраслей и запись в ячейки ===
+    ' (Вставьте сюда ваш ранее исправленный цикл обработки For i = (startRow + 1) To lastRow)
+
+CleanUp:
+    Application.ScreenUpdating = True
+    Application.DisplayAlerts = True
+End Sub
+
+    ' === ОСНОВНОЙ ЦИКЛ ОБРАБОТКИ ===
+    For i = 2 To lastRow
+        secType = NormalizeKey(wsReq.Cells(i, colType).Value)
+
+        wsReq.Cells(i, colFreeLimit).Value = 0
+        wsReq.Cells(i, colUtil).Value = 0
+        wsReq.Cells(i, colIndustry).Value = ""
+        wsReq.Cells(i, colIndPct).Value = ""
+        wsReq.Cells(i, colIndCheck).Value = ""
+
+        Select Case secType
+            Case "АКЦИЯ", "ПИФ"
+                isinVal = NormalizeKey(wsReq.Cells(i, colISIN).Value)
+                If dictEPL.Exists(isinVal) Then
+                    wsReq.Cells(i, colFreeLimit).Value = dictEPL(isinVal)
+                Else
+                    Log wsLog, logRow, i, secType, isinVal, "NOT FOUND IN EPL2"
+                End If
+
+                freeLim = val(wsReq.Cells(i, colFreeLimit).Value)
+                costVal = val(wsReq.Cells(i, colCost).Value)
+                If freeLim <> 0 Then util = costVal / (freeLim * 1000000) Else util = 0
+                wsReq.Cells(i, colUtil).Value = util
+
+            Case "ОБЛИГАЦИЯ"
+                ' Проверяем состояние чекбокса 2
+                If CheckBox2.Value = True Then
+                    ' --- ЛОГИКА ЧЕКБОКСА: Ищем Облигацию по ISIN в EPL2 ---
+                    isinVal = NormalizeKey(wsReq.Cells(i, colISIN).Value)
+                    
+                    If dictEPL.Exists(isinVal) Then
+                        wsReq.Cells(i, colFreeLimit).Value = dictEPL(isinVal)
+                        wsReq.Cells(i, colIndustry).Value = "Н/Д (Поиск по ISIN)"
+                        wsReq.Cells(i, colIndCheck).Value = "Проверка отрасли пропущена"
+                    Else
+                        Log wsLog, logRow, i, secType, isinVal, "NOT FOUND IN EPL2 (BY ISIN)"
+                    End If
+                Else
+                    ' --- СТАНДАРТНАЯ ЛОГИКА: Ищем Облигацию по P_issuer в CLCRED2 ---
+                    issuerVal = NormalizeKey(wsReq.Cells(i, colPIssuer).Value)
+
+                    If dictCL.Exists(issuerVal) Then
+                        wsReq.Cells(i, colFreeLimit).Value = dictCL(issuerVal)(0)
+                        rawIndustryName = dictCL(issuerVal)(1)
+                        wsReq.Cells(i, colIndustry).Value = rawIndustryName
+                        
+                        industryVal = NormalizeKey(rawIndustryName)
+                        If Not dictIndLimits.Exists(industryVal) Then industryVal = NormalizeKey("Другие отрасли")
+                        
+                        If totalPortfolioCost > 0 Then
+                            indFactPct = dictIndSum(industryVal) / totalPortfolioCost
+                            wsReq.Cells(i, colIndPct).Value = indFactPct
+                            
+                            indLimitPct = dictIndLimits(industryVal)
+                            If indFactPct > indLimitPct Then
+                                wsReq.Cells(i, colIndCheck).Value = "Превышен лимит отрасли (Макс: " & Format(indLimitPct, "0%") & ")"
+                            Else
+                                wsReq.Cells(i, colIndCheck).Value = "В пределах лимита"
+                            End If
+                        End If
+                    Else
+                        Log wsLog, logRow, i, secType, issuerVal, "NOT FOUND IN CLCRED2"
+                    End If
+                End If
+
+                ' Общий расчет утилизации эмитента (для обоих режимов)
+                emId = NormalizeKey(wsReq.Cells(i, colEmitent).Value)
+                freeLim = val(wsReq.Cells(i, colFreeLimit).Value)
+                costVal = val(wsReq.Cells(i, colCost).Value)
+                
+                If freeLim <> 0 Then
+                    If dictBondSum.Exists(emId) Then
+                        util = dictBondSum(emId) / (freeLim * 1000000)
+                    Else
+                        util = 0
+                    End If
+                Else
+                    util = 0
+                End If
+                wsReq.Cells(i, colUtil).Value = util
+        End Select
+    Next i
+
+    wbIss.Close False
+    MsgBox "Расчет лимитов успешно завершен на листе 'Портфель'!", vbInformation, "Готово"
+
+CleanUp:
+    Application.DisplayAlerts = True
+    Application.ScreenUpdating = True
+End Sub
+
+' ========================================================
+' СЛУЖЕБНЫЕ ФУНКЦИИ (ВНУТРИ ФОРМЫ)
+' ========================================================
+Private Function GetOrCreateColumn(ws As Worksheet, headerName As String) As Long
+    Dim col As Long
+    col = GetColumnByHeader(ws, headerName)
+    If col = 0 Then
+        col = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column + 1
+        ws.Cells(1, col).Value = headerName
+    End If
+    GetOrCreateColumn = col
+End Function
+
+Private Function GetColumnByHeader(ws As Worksheet, headerName As String) As Long
+    Dim cell As Range
+    Set cell = ws.Rows(1).Find(What:=headerName, LookIn:=xlValues, LookAt:=xlWhole, MatchCase:=False)
+    If Not cell Is Nothing Then GetColumnByHeader = cell.Column Else GetColumnByHeader = 0
+End Function
+
+Private Function NormalizeKey(val As Variant) As String
+    NormalizeKey = UCase(Trim(CStr(val)))
+End Function
+
+Private Sub Log(wsLog As Worksheet, ByRef logRow As Long, rowNum As Long, secType As String, keyVal As String, statusText As String)
+    wsLog.Cells(logRow, 1).Value = rowNum
+    wsLog.Cells(logRow, 2).Value = secType
+    wsLog.Cells(logRow, 3).Value = keyVal
+    wsLog.Cells(logRow, 4).Value = statusText
+    logRow = logRow + 1
+End Sub
+
+Private Sub LoadCLCREDData(ws As Worksheet, dict As Object, Optional headerRow As Long = 1)
+    Dim colIssuer As Long, colFreeLimit As Long, colIndustry As Long
+    Dim lastRow As Long, i As Long
+    Dim issuerVal As String, freeVal As Double, industryVal As String
+
+    ' Используем GetColumnByRowHeader для гибкости, как и в основном коде
+    colIssuer = GetColumnByRowHeader(ws, headerRow, "Issuer")
+    colFreeLimit = GetColumnByRowHeader(ws, headerRow, "FreeLimit")
+    colIndustry = GetColumnByRowHeader(ws, headerRow, "Отрасль")
+
+    If colIssuer = 0 Or colFreeLimit = 0 Or colIndustry = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
+
+    For i = (headerRow + 1) To lastRow
+        issuerVal = NormalizeKey(ws.Cells(i, colIssuer).Value)
+        
+        If issuerVal <> "" Then
+            If Not dict.Exists(issuerVal) Then
+                ' Защита от текстовых пустот в числовом поле лимита
+                If IsNumeric(ws.Cells(i, colFreeLimit).Value) And Not IsEmpty(ws.Cells(i, colFreeLimit).Value) Then
+                    freeVal = CDbl(ws.Cells(i, colFreeLimit).Value)
+                Else
+                    freeVal = 0
+                End If
+                
+                ' Защита от Null/Empty в текстовом поле отрасли
+                industryVal = Trim(CStr(ws.Cells(i, colIndustry).Value))
+                If industryVal = "" Then industryVal = "Другие отрасли"
+                
+                dict.Add issuerVal, Array(freeVal, industryVal)
+            End If
+        End If
+    Next i
+End Sub
+
+Private Sub LoadEPLData(ws As Worksheet, dict As Object, Optional headerRow As Long = 1)
+    Dim colISIN As Long, colFreeLimit As Long
+    Dim lastRow As Long, i As Long
+    Dim isinVal As String, freeVal As Double
+
+    colISIN = GetColumnByRowHeader(ws, headerRow, "isin")
+    colFreeLimit = GetColumnByRowHeader(ws, headerRow, "FreeLimit")
+
+    If colISIN = 0 Or colFreeLimit = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, colISIN).End(xlUp).Row
+
+    For i = (headerRow + 1) To lastRow
+        isinVal = NormalizeKey(ws.Cells(i, colISIN).Value)
+        
+        If isinVal <> "" Then
+            If Not dict.Exists(isinVal) Then
+                ' Защита от текстовых пустот в числовом поле лимита
+                If IsNumeric(ws.Cells(i, colFreeLimit).Value) And Not IsEmpty(ws.Cells(i, colFreeLimit).Value) Then
+                    freeVal = CDbl(ws.Cells(i, colFreeLimit).Value)
+                Else
+                    freeVal = 0
+                End If
+                
+                dict.Add isinVal, freeVal
+            End If
+        End If
+    Next i
+End Sub
+
+Function GetColumnByRowHeader(ws As Worksheet, rowNum As Long, headerName As String) As Long
+    Dim lastCol As Long, c As Long
+    Dim cellVal As String
+    
+    On Error Resume Next
+    lastCol = ws.Cells(rowNum, ws.Columns.Count).End(xlToLeft).Column
+    If Err.Number <> 0 Or lastCol < 1 Then lastCol = 50 ' Защита: если строка пустая, проверяем первые 50 колонок
+    On Error GoTo 0
+    
+    For c = 1 To lastCol
+        ' Приводим к нижнему регистру и убираем лишние пробелы для точного сравнения
+        cellVal = LCase(Trim(CStr(ws.Cells(rowNum, c).Value)))
+        
+        ' Ищем частичное совпадение (без учета регистра и пробелов)
+        If InStr(1, cellVal, LCase(Trim(headerName))) > 0 Then
+            GetColumnByRowHeader = c
+            Exit Function
+        End If
+    Next c
+    
+    GetColumnByRowHeader = 0 ' Если колонка не найдена
+End Function
+
+
