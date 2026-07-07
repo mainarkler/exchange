@@ -1,0 +1,392 @@
+Option Explicit
+
+Private Sub CheckBox2_Click()
+
+End Sub
+
+' ========================================================
+' ÊÍÎÏÊÀ 1 ÍÀ ÞÇÅÐÔÎÐÌÅ: ÇÀÃÐÓÇÈÒÜ ÏÎÐÒÔÅËÜ
+' ========================================================
+Private Sub CommandButton1_Click()
+    Dim wbMain As Workbook
+    Dim wsDest As Worksheet
+    Dim wbSource As Workbook
+    Dim wsSource As Worksheet
+    Dim filePath As Variant
+
+    Set wbMain = ThisWorkbook
+    
+    ' Ïðîâåðÿåì, ñóùåñòâóåò ëè öåëåâîé ëèñò
+    On Error Resume Next
+    Set wsDest = wbMain.Worksheets("Ïîðòôåëü")
+    On Error GoTo 0
+    
+    If wsDest Is Nothing Then
+        MsgBox "Â ãëàâíîì ôàéëå íå íàéäåí ëèñò ñ èìåíåì 'Ïîðòôåëü'!", vbCritical, "Îøèáêà"
+        Exit Sub
+    End If
+
+    ' Çàïðàøèâàåì ôàéë ïîðòôåëÿ ó ïîëüçîâàòåëÿ
+    filePath = Application.GetOpenFilename( _
+                FileFilter:="Excel files (*.xls*), *.xls*", _
+                Title:="Âûáåðèòå ôàéë ñ èñõîäíûì ïîðòôåëåì")
+
+    If filePath = "False" Then Exit Sub
+
+    Application.ScreenUpdating = False
+    Application.DisplayAlerts = False
+
+    ' Îòêðûâàåì èñõîäíûé ôàéë
+    Set wbSource = Workbooks.Open(CStr(filePath), ReadOnly:=True)
+    
+    ' Èùåì ëèñò "Ïîðòôåëü" èëè áåðåì ñàìûé ïåðâûé ëèñò
+    On Error Resume Next
+    Set wsSource = wbSource.Worksheets("Ïîðòôåëü")
+    On Error GoTo 0
+    If wsSource Is Nothing Then Set wsSource = wbSource.Worksheets(1)
+
+    ' Î÷èùàåì ñòàðûé ïîðòôåëü â ãëàâíîì ôàéëå
+    wsDest.Cells.Clear
+
+    ' Èçìåíåíèå: êîïèðóåì ÂÑÅ èñïîëüçóåìûå ÿ÷åéêè ëèñòà (UsedRange)
+    ' Ýòî ðåøàåò ïðîáëåìó ïóñòûõ èëè îáúåäèíåííûõ ÿ÷ååê â ïåðâîé ñòðîêå
+    wsSource.UsedRange.Copy Destination:=wsDest.Range("A1")
+
+    ' Çàêðûâàåì èñõîäíûé ôàéë áåç ñîõðàíåíèÿ
+    wbSource.Close False
+
+    Application.DisplayAlerts = True
+    Application.ScreenUpdating = True
+
+    MsgBox "Ïîðòôåëü óñïåøíî çàãðóæåí íà ëèñò 'Ïîðòôåëü'!", vbInformation, "Çàãðóçêà çàâåðøåíà"
+End Sub
+
+' ========================================================
+' ÊÍÎÏÊÀ 2: ÐÀÑÑ×ÈÒÀÒÜ ËÈÌÈÒ (Ñ Ó×ÅÒÎÌ ×ÅÊÁÎÊÑÀ ISIN)
+' ========================================================
+Private Sub CommandButton2_Click()
+    Dim wbMain As Workbook
+    Dim wsReq As Worksheet
+    Dim wbIss As Workbook, wsEPL As Worksheet, wsCL As Worksheet
+    Dim wsLog As Worksheet
+
+    Dim issPath As String
+    Dim lastRow As Long, i As Long, logRow As Long
+
+    Dim colISIN As Long, colType As Long, colPIssuer As Long
+    Dim colFreeLimit As Long, colUtil As Long, colCost As Long, colEmitent As Long
+    Dim colIndustry As Long, colIndPct As Long, colIndCheck As Long
+
+    Dim dictEPL As Object, dictCL As Object, dictBondSum As Object
+    Dim dictIndLimits As Object, dictIndSum As Object
+
+    Dim secType As String, isinVal As String, issuerVal As String
+    Dim emId As String, industryVal As String, rawIndustryName As String
+    Dim freeLim As Double, costVal As Double, util As Double
+    Dim totalPortfolioCost As Double, indFactPct As Double, indLimitPct As Double
+
+    Set wbMain = ThisWorkbook
+    Set wsReq = wbMain.Worksheets("Ïîðòôåëü")
+
+    If wsReq.Cells(1, 1).Value = "" Then
+        MsgBox "Ëèñò 'Ïîðòôåëü' ïóñò! Ñíà÷àëà çàãðóçèòå ïîðòôåëü ïåðâîé êíîïêîé.", vbExclamation, "Âíèìàíèå"
+        Exit Sub
+    End If
+
+    issPath = Application.GetOpenFilename( _
+                FileFilter:="Excel files (*.xls*), *.xls*", _
+                Title:="Âûáåðèòå ôàéë issuers (CLCRED2 / EPL2)")
+    If issPath = "False" Then Exit Sub
+
+    Application.ScreenUpdating = False
+    Application.DisplayAlerts = False
+
+    Set wbIss = Workbooks.Open(CStr(issPath), ReadOnly:=True)
+    Set wsEPL = wbIss.Worksheets("EPL2")
+    Set wsCL = wbIss.Worksheets("CLCRED2")
+
+    On Error Resume Next
+    Set wsLog = wbMain.Worksheets("Log_FreeLimit")
+    On Error GoTo 0
+    If wsLog Is Nothing Then
+        Set wsLog = wbMain.Worksheets.Add(After:=wsReq)
+        wsLog.Name = "Log_FreeLimit"
+    End If
+    wsLog.Cells.Clear
+    wsLog.Range("A1:D1").Value = Array("Row", "Type", "Key", "Status")
+    logRow = 2
+
+    colISIN = GetColumnByHeader(wsReq, "ISIN")
+    colType = GetColumnByHeader(wsReq, "Òèï")
+    colPIssuer = GetColumnByHeader(wsReq, "P_issuer")
+    colCost = GetColumnByHeader(wsReq, "Ñòîèìîñòü èíñòðóìåíòà, RUB")
+    colEmitent = GetColumnByHeader(wsReq, "emitent_ID")
+
+    If colISIN = 0 Or colType = 0 Or colPIssuer = 0 Or colCost = 0 Or colEmitent = 0 Then
+        MsgBox "Â çàãðóæåííîì ïîðòôåëå íå íàéäåíû îáÿçàòåëüíûå ñòîëáöû (isin, òèï, P_issuer, ñòîèìîñòü â ðóáëÿõ, emitent_ID)", vbCritical
+        wbIss.Close False
+        GoTo CleanUp
+    End If
+
+    colFreeLimit = GetOrCreateColumn(wsReq, "Ñâîáîäíûé ëèìèò ìëí ðóá")
+    colUtil = GetOrCreateColumn(wsReq, "Ïðèðîñò óòèëèçàöèè")
+    colIndustry = GetOrCreateColumn(wsReq, "Îòðàñëü")
+    colIndPct = GetOrCreateColumn(wsReq, "Äîëÿ îòðàñëè â ïîðòôåëå")
+    colIndCheck = GetOrCreateColumn(wsReq, "Ïðîâåðêà ëèìèòà îòðàñëè")
+
+    Set dictEPL = CreateObject("Scripting.Dictionary")
+    Set dictCL = CreateObject("Scripting.Dictionary")
+    Set dictBondSum = CreateObject("Scripting.Dictionary")
+    Set dictIndSum = CreateObject("Scripting.Dictionary")
+    Set dictIndLimits = CreateObject("Scripting.Dictionary")
+
+    dictIndLimits.Add NormalizeKey("Ôèíàíñîâûå èíñòèòóòû"), 0.2
+    dictIndLimits.Add NormalizeKey("Áàíêè"), 0.35
+    dictIndLimits.Add NormalizeKey("Ãîñóäàðñòâåííûå îáëèãàöèè"), 1#
+    dictIndLimits.Add NormalizeKey("Òðàíñïîðò"), 0.5
+    dictIndLimits.Add NormalizeKey("Íåôòåãàçîâàÿ îòðàñëü"), 0.5
+    dictIndLimits.Add NormalizeKey("Ýíåðãåòèêà"), 0.5
+    dictIndLimits.Add NormalizeKey("Ñâÿçü è òåëåêîììóíèêàöèÿ"), 0.5
+    dictIndLimits.Add NormalizeKey("Ìåòàëëóðãèÿ"), 0.5
+    dictIndLimits.Add NormalizeKey("Õèìè÷åñêàÿ è íåôòåõèìè÷åñêàÿ ïðîìûøëåííîñòü"), 0.5
+    dictIndLimits.Add NormalizeKey("Òîðãîâëÿ è ðèòýéë"), 0.35
+    dictIndLimits.Add NormalizeKey("Äðóãèå îòðàñëè"), 0.2
+    dictIndLimits.Add NormalizeKey("Îáëèãàöèè Ñóáúåêòîâ ÐÔ"), 0.5
+    dictIndLimits.Add NormalizeKey("Ñòðîèòåëüñòâî è äåâåëîïìåíò"), 0.2
+    dictIndLimits.Add NormalizeKey("Ïèùåâàÿ ïðîìûøëåííîñòü"), 0.2
+    dictIndLimits.Add NormalizeKey("Ìàøèíîñòðîåíèå"), 0.2
+    dictIndLimits.Add NormalizeKey("Èíôîðìàöèîííûå è âûñîêèå òåõíîëîãèè"), 0.2
+    dictIndLimits.Add NormalizeKey("Ôàðìàöåâòèêà è çäðàâîîõðàíåíèå"), 0.2
+    dictIndLimits.Add NormalizeKey("Ãîðíîäîáûâàþùàÿ ïðîìûøëåííîñòü"), 0.2
+
+    LoadEPLData wsEPL, dictEPL
+    LoadCLCREDData wsCL, dictCL
+
+    lastRow = wsReq.Cells(wsReq.Rows.Count, colType).End(xlUp).Row
+    totalPortfolioCost = 0
+    
+    ' === 1 PASS: Ñáîð ñóììàðíûõ äàííûõ ===
+    For i = 2 To lastRow
+        secType = NormalizeKey(wsReq.Cells(i, colType).Value)
+        costVal = val(wsReq.Cells(i, colCost).Value)
+        totalPortfolioCost = totalPortfolioCost + costVal
+
+        ' Ñáîð ñóìì ïî îòðàñëÿì ðàáîòàåò òîëüêî åñëè ÷åêáîêñ ÍÅ àêòèâåí
+        If secType = "ÎÁËÈÃÀÖÈß" Then
+            emId = NormalizeKey(wsReq.Cells(i, colEmitent).Value)
+            If emId <> "" Then
+                dictBondSum(emId) = dictBondSum(emId) + costVal
+            End If
+
+            If CheckBox2.Value = False Then
+                issuerVal = NormalizeKey(wsReq.Cells(i, colPIssuer).Value)
+                If dictCL.Exists(issuerVal) Then
+                    industryVal = NormalizeKey(dictCL(issuerVal)(1))
+                    If Not dictIndLimits.Exists(industryVal) Then industryVal = NormalizeKey("Äðóãèå îòðàñëè")
+                    dictIndSum(industryVal) = dictIndSum(industryVal) + costVal
+                End If
+            End If
+        End If
+    Next i
+
+    ' === ÎÑÍÎÂÍÎÉ ÖÈÊË ÎÁÐÀÁÎÒÊÈ ===
+    For i = 2 To lastRow
+        secType = NormalizeKey(wsReq.Cells(i, colType).Value)
+
+        wsReq.Cells(i, colFreeLimit).Value = 0
+        wsReq.Cells(i, colUtil).Value = 0
+        wsReq.Cells(i, colIndustry).Value = ""
+        wsReq.Cells(i, colIndPct).Value = ""
+        wsReq.Cells(i, colIndCheck).Value = ""
+
+        Select Case secType
+            Case "ÀÊÖÈß", "ÏÈÔ"
+                isinVal = NormalizeKey(wsReq.Cells(i, colISIN).Value)
+                If dictEPL.Exists(isinVal) Then
+                    wsReq.Cells(i, colFreeLimit).Value = dictEPL(isinVal)
+                Else
+                    Log wsLog, logRow, i, secType, isinVal, "NOT FOUND IN EPL2"
+                End If
+
+                freeLim = val(wsReq.Cells(i, colFreeLimit).Value)
+                costVal = val(wsReq.Cells(i, colCost).Value)
+                If freeLim <> 0 Then util = costVal / (freeLim * 1000000) Else util = 0
+                wsReq.Cells(i, colUtil).Value = util
+
+            Case "ÎÁËÈÃÀÖÈß"
+                ' Ïðîâåðÿåì ñîñòîÿíèå ÷åêáîêñà 2
+                If CheckBox2.Value = True Then
+                    ' --- ËÎÃÈÊÀ ×ÅÊÁÎÊÑÀ: Èùåì Îáëèãàöèþ ïî ISIN â EPL2 ---
+                    isinVal = NormalizeKey(wsReq.Cells(i, colISIN).Value)
+                    
+                    If dictEPL.Exists(isinVal) Then
+                        wsReq.Cells(i, colFreeLimit).Value = dictEPL(isinVal)
+                        wsReq.Cells(i, colIndustry).Value = "Í/Ä (Ïîèñê ïî ISIN)"
+                        wsReq.Cells(i, colIndCheck).Value = "Ïðîâåðêà îòðàñëè ïðîïóùåíà"
+                    Else
+                        Log wsLog, logRow, i, secType, isinVal, "NOT FOUND IN EPL2 (BY ISIN)"
+                    End If
+                Else
+                    ' --- ÑÒÀÍÄÀÐÒÍÀß ËÎÃÈÊÀ: Èùåì Îáëèãàöèþ ïî P_issuer â CLCRED2 ---
+                    issuerVal = NormalizeKey(wsReq.Cells(i, colPIssuer).Value)
+
+                    If dictCL.Exists(issuerVal) Then
+                        wsReq.Cells(i, colFreeLimit).Value = dictCL(issuerVal)(0)
+                        rawIndustryName = dictCL(issuerVal)(1)
+                        wsReq.Cells(i, colIndustry).Value = rawIndustryName
+                        
+                        industryVal = NormalizeKey(rawIndustryName)
+                        If Not dictIndLimits.Exists(industryVal) Then industryVal = NormalizeKey("Äðóãèå îòðàñëè")
+                        
+                        If totalPortfolioCost > 0 Then
+                            indFactPct = dictIndSum(industryVal) / totalPortfolioCost
+                            wsReq.Cells(i, colIndPct).Value = indFactPct
+                            
+                            indLimitPct = dictIndLimits(industryVal)
+                            If indFactPct > indLimitPct Then
+                                wsReq.Cells(i, colIndCheck).Value = "Ïðåâûøåí ëèìèò îòðàñëè (Ìàêñ: " & Format(indLimitPct, "0%") & ")"
+                            Else
+                                wsReq.Cells(i, colIndCheck).Value = "Â ïðåäåëàõ ëèìèòà"
+                            End If
+                        End If
+                    Else
+                        Log wsLog, logRow, i, secType, issuerVal, "NOT FOUND IN CLCRED2"
+                    End If
+                End If
+
+                ' Îáùèé ðàñ÷åò óòèëèçàöèè ýìèòåíòà (äëÿ îáîèõ ðåæèìîâ)
+                emId = NormalizeKey(wsReq.Cells(i, colEmitent).Value)
+                freeLim = val(wsReq.Cells(i, colFreeLimit).Value)
+                costVal = val(wsReq.Cells(i, colCost).Value)
+                
+                If freeLim <> 0 Then
+                    If dictBondSum.Exists(emId) Then
+                        util = dictBondSum(emId) / (freeLim * 1000000)
+                    Else
+                        util = 0
+                    End If
+                Else
+                    util = 0
+                End If
+                wsReq.Cells(i, colUtil).Value = util
+        End Select
+    Next i
+
+    wbIss.Close False
+    MsgBox "Ðàñ÷åò ëèìèòîâ óñïåøíî çàâåðøåí íà ëèñòå 'Ïîðòôåëü'!", vbInformation, "Ãîòîâî"
+
+CleanUp:
+    Application.DisplayAlerts = True
+    Application.ScreenUpdating = True
+End Sub
+
+' ========================================================
+' ÑËÓÆÅÁÍÛÅ ÔÓÍÊÖÈÈ (ÂÍÓÒÐÈ ÔÎÐÌÛ)
+' ========================================================
+Private Function GetOrCreateColumn(ws As Worksheet, headerName As String) As Long
+    Dim col As Long
+    Dim cellAnyHeader As Range
+    Dim headerRow As Long
+    
+    ' 1. Ïûòàåìñÿ íàéòè óæå ñóùåñòâóþùèé ñòîëáåö ïî âñåìó ëèñòó
+    col = GetColumnByHeader(ws, headerName)
+    
+    ' 2. Åñëè òàêîãî ñòîëáöà íåò — ñîçäàåì åãî äèíàìè÷åñêè
+    If col = 0 Then
+        ' Èùåì ëþáîé ñóùåñòâóþùèé çàãîëîâîê (íàïðèìåð, "ISIN"), ÷òîáû óçíàòü ñòðîêó øàïêè
+        Set cellAnyHeader = ws.Cells.Find(What:="ISIN", LookIn:=xlValues, LookAt:=xlWhole, MatchCase:=False)
+        
+        ' Åñëè íàøëè õîòü îäèí çàãîëîâîê — áåðåì åãî ñòðîêó. Åñëè ëèñò ïóñòîé — áåðåì 1-þ ñòðîêó
+        If Not cellAnyHeader Is Nothing Then
+            headerRow = cellAnyHeader.Row
+        Else
+            headerRow = 1
+        End If
+        
+        ' Íàõîäèì ïåðâóþ ñâîáîäíóþ êîëîíêó ñïðàâà èìåííî íà ñòðîêå øàïêè òàáëèöû
+        col = ws.Cells(headerRow, ws.Columns.Count).End(xlToLeft).Column + 1
+        
+        ' Çàïèñûâàåì èìÿ íîâîãî ñòîëáöà íà íóæíóþ ñòðî÷êó
+        ws.Cells(headerRow, col).Value = headerName
+    End If
+    
+    GetOrCreateColumn = col
+End Function
+
+Private Function GetColumnByHeader(ws As Worksheet, headerName As String) As Long
+    Dim cell As Range
+    
+    ' Èùåì ïî âñåìó ëèñòó (ws.Cells) âìåñòî îäíîé ñòðîêè, ÷òîáû íàéòè øàïêó íà ëþáîì óðîâíå
+    Set cell = ws.Cells.Find(What:=headerName, LookIn:=xlValues, LookAt:=xlWhole, MatchCase:=False)
+    
+    If Not cell Is Nothing Then
+        GetColumnByHeader = cell.Column
+    Else
+        GetColumnByHeader = 0
+    End If
+End Function
+
+Private Function NormalizeKey(val As Variant) As String
+    NormalizeKey = UCase(Trim(CStr(val)))
+End Function
+
+Private Sub Log(wsLog As Worksheet, ByRef logRow As Long, rowNum As Long, secType As String, keyVal As String, statusText As String)
+    wsLog.Cells(logRow, 1).Value = rowNum
+    wsLog.Cells(logRow, 2).Value = secType
+    wsLog.Cells(logRow, 3).Value = keyVal
+    wsLog.Cells(logRow, 4).Value = statusText
+    logRow = logRow + 1
+End Sub
+
+
+Private Sub LoadCLCREDData(ws As Worksheet, dict As Object)
+    Dim colIssuer As Long, colFreeLimit As Long, colIndustry As Long
+    Dim lastRow As Long, i As Long
+    Dim issuerVal As String, freeVal As Variant, industryVal As Variant
+
+    colIssuer = GetColumnByHeader(ws, "Issuer")
+    colFreeLimit = GetColumnByHeader(ws, "FreeLimit")
+    colIndustry = GetColumnByHeader(ws, "Îòðàñëü")
+
+    If colIssuer = 0 Or colFreeLimit = 0 Or colIndustry = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
+
+    For i = 2 To lastRow
+        freeVal = ws.Cells(i, colFreeLimit).Value
+        If Trim(CStr(freeVal)) <> "" Then
+            issuerVal = NormalizeKey(ws.Cells(i, colIssuer).Value)
+            If issuerVal <> "" Then
+                If Not dict.Exists(issuerVal) Then
+                    industryVal = ws.Cells(i, colIndustry).Value
+                    dict.Add issuerVal, Array(freeVal, industryVal)
+                End If
+            End If
+        End If
+    Next i
+End Sub
+
+Private Sub LoadEPLData(ws As Worksheet, dict As Object)
+    Dim colISIN As Long, colFreeLimit As Long
+    Dim lastRow As Long, i As Long
+    Dim isinVal As String, freeVal As Variant
+
+    colISIN = GetColumnByHeader(ws, "ISIN")
+    colFreeLimit = GetColumnByHeader(ws, "FreeLimit")
+
+    If colISIN = 0 Or colFreeLimit = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, colISIN).End(xlUp).Row
+
+    For i = 2 To lastRow
+        freeVal = ws.Cells(i, colFreeLimit).Value
+        If Trim(CStr(freeVal)) <> "" Then
+            isinVal = NormalizeKey(ws.Cells(i, colISIN).Value)
+            If isinVal <> "" Then
+                If Not dict.Exists(isinVal) Then
+                    dict.Add isinVal, freeVal
+                End If
+            End If
+        End If
+    Next i
+End Sub
+
+
