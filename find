@@ -1,323 +1,595 @@
 Option Explicit
-' Глобальные переменные для модуля формы
-Dim sourceWorkbook As Workbook
-Dim arrIssuers() As String   ' Массив эмитентов в памяти для мгновенного поиска
-Dim IsDeleting As Boolean    ' Флаг нажатия Backspace/Delete
-' =========================================================================
-' 1. ОТКРЫТИЕ ФАЙЛА И ЗАГРУЗКА ДАННЫХ
-' =========================================================================
-Public Sub OpenSourceFile()
-    Dim filePath As Variant
-    
-    ' Открываем стандартное диалоговое окно выбора файла
-    filePath = Application.GetOpenFilename("Excel Files (*.xls; *.xlsx; *.xlsm), *.xls; *.xlsx; *.xlsm", , "Выберите файл с данными")
-    
-    ' Если пользователь закрыл окно или нажал "Отмена"
-    If filePath = False Then
-        MsgBox "Файл не был выбран!", vbExclamation, "Внимание"
-        Exit Sub
-    End If
-    
-    ' Открываем выбранную книгу Excel
-    Set sourceWorkbook = Workbooks.Open(filePath)
-    
-    ' Сразу после открытия парсим уникальных эмитентов
-    LoadUniqueIssuers
-End Sub
-' Сбор уникальных записей из столбца "Issuer" листов CLCRED1 и CLCRED2
-Private Sub LoadUniqueIssuers()
-    Dim ws As Worksheet
-    Dim sheetsToRead As Variant
-    Dim i As Integer
-    Dim cell As Range
-    Dim issuerCol As Range
-    Dim dict As Object
-    
-    ' Используем Dictionary для сбора только уникальных значений
-    Set dict = CreateObject("Scripting.Dictionary")
-    sheetsToRead = Array("CLCRED1", "CLCRED2")
-    
-    On Error Resume Next
-    For i = LBound(sheetsToRead) To UBound(sheetsToRead)
-        Set ws = sourceWorkbook.Sheets(sheetsToRead(i))
-        If Not ws Is Nothing Then
-            ' Ищем столбец с заголовком "Issuer" в первой строке
-            Set issuerCol = ws.Rows(1).Find("Issuer", LookIn:=xlValues, LookAt:=xlWhole)
-            If Not issuerCol Is Nothing Then
-                Dim lastRow As Long
-                lastRow = ws.Cells(ws.Rows.Count, issuerCol.Column).End(xlUp).Row
-                
-                ' Собираем данные со 2-й строки до конца
-                If lastRow >= 2 Then
-                    For Each cell In ws.Range(ws.Cells(2, issuerCol.Column), ws.Cells(lastRow, issuerCol.Column))
-                        Dim val As String
-                        val = Trim(CStr(cell.Value))
-                        If val <> "" Then
-                            dict(val) = True
-                        End If
-                    Next cell
-                End If
-            End If
-        End If
-        Set ws = Nothing
-    Next i
-    On Error GoTo 0
-    
-    ' Очищаем ComboBox перед заполнением
+' ============================================================
+' НАСТРОЙКИ
+' ============================================================
+Private SourceWB As Workbook
+' Запоминаем, что пользователь удаляет текст через Backspace/Delete
+Private IsDeleting As Boolean
+' Чтобы во время программного изменения ComboBox
+' не срабатывал ComboBox1_Change повторно
+Private IsLoadingCombo As Boolean
+
+
+' ============================================================
+' ЗАПУСК ФОРМЫ
+' ============================================================
+Private Sub UserForm_Initialize()
     Me.ComboBox1.Clear
-    Me.ComboBox1.MatchEntry = fmMatchEntryNone ' Отключаем стандартный поиск Excel
-    
-    If dict.Count > 0 Then
-        ' Выделяем память под глобальный массив поиска
-        ReDim arrIssuers(0 To dict.Count - 1)
-        
-        Dim key As Variant
-        Dim idx As Long
-        idx = 0
-        
-        ' Наполняем ComboBox и массив элементами
-        For Each key In dict.keys
-            Me.ComboBox1.AddItem key
-            arrIssuers(idx) = CStr(key)
-            idx = idx + 1
-        Next key
-        
-        MsgBox "Файл успешно загружен!" & vbCrLf & "Уникальных эмитентов найдено: " & dict.Count, vbInformation, "Успех"
-    Else
-        MsgBox "Не удалось найти эмитентов на листах CLCRED1/CLCRED2. Проверьте структуру файла.", vbCritical, "Ошибка данных"
-    End If
-End Sub
-' =========================================================================
-' 2. СИСТЕМА УМНОГО ПОИСКА И АВТОДОПОЛНЕНИЯ (НА ЛЕТУ)
-' =========================================================================
-' Отслеживаем нажатие клавиш удаления (Backspace = 8, Delete = 46)
-Private Sub ComboBox1_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
-    If KeyCode = 8 Or KeyCode = 46 Then
-        IsDeleting = True
-    Else
-        IsDeleting = False
-    End If
-End Sub
-' Поиск по мере ввода букв (Ваша логика, адаптированная под массив памяти)
-Private Sub ComboBox1_Change()
-    Dim txt As String
-    Dim matchedVal As String
-    Dim i As Long
-    Dim arrayReady As Boolean
-    
-    ' Если была нажата кнопка удаления — прерываем автодополнение
-    If IsDeleting Then Exit Sub
-    
-    txt = Me.ComboBox1.Text
-    If Len(txt) = 0 Then Exit Sub
-    
-    ' Проверяем, инициализирован ли массив
-    On Error Resume Next
-    Dim ub As Long
-    ub = UBound(arrIssuers)
-    If Err.Number = 0 Then arrayReady = True
-    On Error GoTo 0
-    
-    If Not arrayReady Then Exit Sub
-    
-    ' Быстрый перебор элементов в оперативной памяти
-    For i = LBound(arrIssuers) To UBound(arrIssuers)
-        matchedVal = arrIssuers(i)
-        
-        ' Проверяем, начинается ли текст из массива с того, что ввел пользователь
-        If LCase(Left(matchedVal, Len(txt))) = LCase(txt) Then
-            
-            ' Временно отключаем события, чтобы изменение текста не зациклило макрос
-            Application.EnableEvents = False
-            
-            ' Дописываем оставшуюся часть слова
-            Me.ComboBox1.Text = txt & Mid(matchedVal, Len(txt) + 1)
-            
-            ' Выделяем только ту часть, которую дописал макрос
-            Me.ComboBox1.SelStart = Len(txt)
-            Me.ComboBox1.SelLength = Len(matchedVal) - Len(txt)
-            
-            Application.EnableEvents = True
-            Exit Sub ' Совпадение найдено, выходим из цикла
-        End If
-    Next i
-End Sub
-' =========================================================================
-' 3. ОБРАБОТКА НАЖАТИЯ НА КНОПКУ И ВЫВОД В LISTBOX
-' =========================================================================
-Private Sub CommandButton1_Click()
-    ' Проверка 1: выбран ли файл
-    If sourceWorkbook Is Nothing Then
-        MsgBox "Сначала выберите и откройте исходный файл данных!", vbCritical, "Файл не найден"
-        Exit Sub
-    End If
-    
-    Dim selectedIssuer As String
-    selectedIssuer = Trim(Me.ComboBox1.Text)
-    
-    ' Проверка 2: введен ли эмитент
-    If selectedIssuer = "" Then
-        MsgBox "Пожалуйста, укажите или выберите Эмитента из списка!", vbExclamation, "Эмитент не выбран"
-        Exit Sub
-    End If
-    
-    ' Проверка 3: выбраны ли чекбоксы портфелей
-    If Not Me.Портфель_1.Value And Not Me.Портфель_2.Value Then
-        MsgBox "Необходимо выбрать хотя бы один портфель: Портфель 1 и/или Портфель 2!", vbExclamation, "Фильтр пуст"
-        Exit Sub
-    End If
-    
-    ' Настраиваем внешний вид и количество колонок в ListBox1
+    ' ListBox1:
+    ' Issuer, ZCode, PCode, Limit, Exposure,
+    ' LimitExpiration, Comment
     With Me.ListBox1
         .Clear
         .ColumnCount = 7
-        ' Задаем ширину колонок в пунктах (можно поменять под ваши экраны)
-        .ColumnWidths = "120;75;75;65;65;85;120"
+        .ColumnHeads = False
+        ' Ширины можно менять под себя
+        .ColumnWidths = "180 pt;80 pt;80 pt;90 pt;90 pt;100 pt;250 pt"
     End With
-    
-    ' Создаем временную структуру для хранения правил обработки листов
-    ' Массив параметров: Array("ИмяЛиста", "ТипЛогикиФильтра", "НомерПортфеля")
-    Dim listsToProcess As Object
-    Set listsToProcess = CreateObject("Scripting.Dictionary")
-    
-    ' Заполняем пул листов на обработку в зависимости от галочек
-    If Me.Портфель_1.Value Then
-        listsToProcess.Add "CLCRED1_P1", Array("CLCRED1", "DIRECT", 1)
-        listsToProcess.Add "DLL_MML1_P1", Array("DLL_MML1", "DIRECT", 1)
-        listsToProcess.Add "HML_P1", Array("HML", "LIMIT_GROUP", 1)
-        listsToProcess.Add "FPL_P1", Array("FPL", "LIMIT_GROUP", 1)
-    End If
-    
-    If Me.Портфель_2.Value Then
-        listsToProcess.Add "CLCRED2_P2", Array("CLCRED2", "DIRECT", 2)
-        listsToProcess.Add "DLL_MML2_P2", Array("DLL_MML2", "DIRECT", 2)
-        listsToProcess.Add "HML_P2", Array("HML", "LIMIT_GROUP", 2)
-        listsToProcess.Add "FPL_P2", Array("FPL", "LIMIT_GROUP", 2)
-    End If
-    
-    Dim key As Variant
-    Dim currentSheetName As String, currentLogic As String
-    Dim currentPortfolio As Integer
-    Dim ws As Worksheet
-    
-    ' Перебираем все листы по очереди
-    For Each key In listsToProcess.keys
-        currentSheetName = listsToProcess(key)(0)
-        currentLogic = listsToProcess(key)(1)
-        currentPortfolio = listsToProcess(key)(2)
-        
-        Set ws = Nothing
-        On Error Resume Next
-        Set ws = sourceWorkbook.Sheets(currentSheetName)
-        On Error GoTo 0
-        
-        ' Если лист существует в файле — запускаем его обработку
-        If Not ws Is Nothing Then
-            ExtractDataFromSheet ws, selectedIssuer, currentLogic, currentPortfolio
-        End If
-    Next key
-    
-    ' Финальный отчет для пользователя
-    If Me.ListBox1.ListCount = 0 Then
-        MsgBox "Строк, соответствующих выбранным критериям, не обнаружено.", vbInformation, "Результат поиска"
-    Else
-        MsgBox "Данные успешно добавлены в список! Найдено строк: " & Me.ListBox1.ListCount, vbInformation, "Готово"
-    End If
 End Sub
-' Считывание и проверка строк на конкретном листе
-Private Sub ExtractDataFromSheet(ws As Worksheet, targetIssuer As String, logic As String, portfolioNum As Integer)
+' ============================================================
+' ВЫБОР ФАЙЛА
+' ============================================================
+Private Sub CommandButton2_Click()
+    Dim filePath As Variant
+    filePath = Application.GetOpenFilename( _
+        FileFilter:="Excel files (*.xlsx;*.xlsm;*.xls),*.xlsx;*.xlsm;*.xls", _
+        Title:="Выберите файл с данными" _
+    )
+    If filePath = False Then Exit Sub
+    On Error GoTo ErrorHandler
+    Application.ScreenUpdating = False
+    ' Если ранее файл уже был открыт через форму —
+    ' закрываем его без сохранения
+    If Not SourceWB Is Nothing Then
+        If SourceWB.Name <> ThisWorkbook.Name Then
+            SourceWB.Close SaveChanges:=False
+        End If
+    End If
+    Set SourceWB = Workbooks.Open(CStr(filePath), ReadOnly:=True)
+    Application.ScreenUpdating = True
+    ' Загружаем уникальных эмитентов
+    LoadIssuers
+    MsgBox "Файл успешно загружен." & vbCrLf & _
+           "Эмитентов найдено: " & Me.ComboBox1.ListCount, _
+           vbInformation, "Готово"
+    Exit Sub
+ErrorHandler:
+    Application.ScreenUpdating = True
+    MsgBox "Ошибка при открытии файла:" & vbCrLf & _
+           Err.Description, vbCritical, "Ошибка"
+End Sub
+' ============================================================
+' ЗАГРУЗКА УНИКАЛЬНЫХ ISSUER
+' ============================================================
+Private Sub LoadIssuers()
+    Dim dict As Object
+    Dim ws As Worksheet
+    Set dict = CreateObject("Scripting.Dictionary")
+    dict.CompareMode = vbTextCompare
+    Me.ComboBox1.Clear
+    ' --------------------------------------------------------
+    ' CLCRED1
+    ' --------------------------------------------------------
+    If SheetExists("CLCRED1", SourceWB) Then
+        Set ws = SourceWB.Worksheets("CLCRED1")
+        AddIssuersFromSheet ws, dict
+    End If
+    ' --------------------------------------------------------
+    ' CLCRED2
+    ' --------------------------------------------------------
+    If SheetExists("CLCRED2", SourceWB) Then
+        Set ws = SourceWB.Worksheets("CLCRED2")
+        AddIssuersFromSheet ws, dict
+    End If
+    ' --------------------------------------------------------
+    ' Заполняем ComboBox
+    ' --------------------------------------------------------
+    Dim key As Variant
+    IsLoadingCombo = True
+    For Each key In dict.Keys
+        Me.ComboBox1.AddItem CStr(key)
+    Next key
+    IsLoadingCombo = False
+End Sub
+' ============================================================
+' ДОБАВЛЕНИЕ ISSUER ИЗ ЛИСТА
+' ============================================================
+Private Sub AddIssuersFromSheet(ByVal ws As Worksheet, _
+                                ByVal dict As Object)
+    Dim issuerCol As Long
     Dim lastRow As Long
-    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
-    If lastRow < 2 Then Exit Sub ' Лист пустой или только шапка
-    
-    Dim headerRow As Range
-    Set headerRow = ws.Rows(1)
-    
-    ' Переменные индексов колонок
-    Dim colIssuer As Integer, colZCode As Integer, colPCode As Integer
-    Dim colLimit As Integer, colExposure As Integer, colLimitExp As Integer, colComment As Integer
-    Dim colLimitGroup As Integer
-    
-    ' Находим позиции колонок по их текстовым заголовкам
-    colIssuer = FindColumnIndex(headerRow, "Issuer")
-    colZCode = FindColumnIndex(headerRow, "ZeusCode")
-    
-    ' Ищем колонку PCode с учетом альтернативных названий (Code или IssuerCode)
-    colPCode = FindColumnIndex(headerRow, "Code")
-    If colPCode = 0 Then colPCode = FindColumnIndex(headerRow, "IssuerCode")
-    
-    colLimit = FindColumnIndex(headerRow, "Limit")
-    colExposure = FindColumnIndex(headerRow, "Exposure")
-    colLimitExp = FindColumnIndex(headerRow, "LimitExpiration")
-    colComment = FindColumnIndex(headerRow, "Comment")
-    colLimitGroup = FindColumnIndex(headerRow, "LimitGroup")
-        ' Без базовой колонки "Issuer" лист обработать нельзя
-    If colIssuer = 0 Then Exit Sub
-    
     Dim r As Long
-    Dim checkIssuer As Boolean
-    Dim checkPortfolio As Boolean
-    
-    ' Построчный цикл
+    Dim issuer As String
+    issuerCol = GetHeaderColumn(ws, "Issuer")
+    If issuerCol = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
     For r = 2 To lastRow
-        checkIssuer = (Trim(CStr(ws.Cells(r, colIssuer).Value)) = targetIssuer)
-        checkPortfolio = False
-        
-        If checkIssuer Then
-            ' Распределение логики фильтра портфелей
-            If logic = "DIRECT" Then
-                ' Для CLCRED1/2 и DLL_MML1/2 само нахождение на листе определяет портфель
-                checkPortfolio = True
-            ElseIf logic = "LIMIT_GROUP" Then
-                ' Для HML и FPL проверяем текст внутри ячейки колонки LimitGroup
-                If colLimitGroup > 0 Then
-                    Dim groupValue As String
-                    groupValue = Trim(CStr(ws.Cells(r, colLimitGroup).Value))
-                    
-                    ' Проверяем соответствие признаков "CLCRED1" или "CLCRED2"
-                    If portfolioNum = 1 And groupValue = "CLCRED1" Then
-                        checkPortfolio = True
-                    ElseIf portfolioNum = 2 And groupValue = "CLCRED2" Then
-                        checkPortfolio = True
-                    End If
-                End If
-            End If
-            
-            ' Если строка подошла по всем критериям — записываем её в ListBox1
-            If checkPortfolio Then
-                With Me.ListBox1
-                    .AddItem "" ' Создаем строку-контейнер
-                    Dim newRowIdx As Long
-                    newRowIdx = .ListCount - 1
-                    
-                    ' Наполняем 7 ячеек строки данными
-                    .List(newRowIdx, 0) = ReadCellValue(ws, r, colIssuer)
-                    .List(newRowIdx, 1) = ReadCellValue(ws, r, colZCode)
-                    .List(newRowIdx, 2) = ReadCellValue(ws, r, colPCode)
-                    .List(newRowIdx, 3) = ReadCellValue(ws, r, colLimit)
-                    .List(newRowIdx, 4) = ReadCellValue(ws, r, colExposure)
-                    .List(newRowIdx, 5) = ReadCellValue(ws, r, colLimitExp)
-                    .List(newRowIdx, 6) = ReadCellValue(ws, r, colComment)
-                End With
+        issuer = Trim(CStr(ws.Cells(r, issuerCol).value))
+        If Len(issuer) > 0 Then
+            If Not dict.Exists(issuer) Then
+                dict.Add issuer, issuer
             End If
         End If
     Next r
 End Sub
-' Помощник 1: Поиск номера столбца по имени
-Private Function FindColumnIndex(rng As Range, headerName As String) As Integer
-    Dim foundRange As Range
-    Set foundRange = rng.Find(headerName, LookIn:=xlValues, LookAt:=xlWhole)
-    If Not foundRange Is Nothing Then
-        FindColumnIndex = foundRange.Column
+Private Sub ComboBox1_Change()
+    Dim txt As String
+    Dim currentText As String
+    If IsLoadingCombo Then Exit Sub
+    ' Если пользователь нажал Backspace/Delete,
+    ' не запускаем фильтрацию повторно
+    If IsDeleting Then
+        IsDeleting = False
+        Exit Sub
+    End If
+    txt = Me.ComboBox1.Text
+    ' Запоминаем введённый текст
+    currentText = txt
+    ' ================================================
+    ' Если поле пустое — показываем полный список
+    ' ================================================
+    If Len(txt) = 0 Then
+        ReloadComboAll
+        Exit Sub
+    End If
+    ' ================================================
+    ' Фильтруем список
+    ' ================================================
+    IsLoadingCombo = True
+    Me.ComboBox1.Clear
+    If Not SourceWB Is Nothing Then
+        AddMatchingIssuers "CLCRED1", txt
+        AddMatchingIssuers "CLCRED2", txt
+    End If
+    ' ================================================
+    ' Возвращаем введённый текст
+    ' ================================================
+    Me.ComboBox1.Text = currentText
+    Me.ComboBox1.SelStart = Len(currentText)
+    Me.ComboBox1.SelLength = 0
+    IsLoadingCombo = False
+    ' ================================================
+    ' Открываем выпадающий список
+    ' ================================================
+    If Me.ComboBox1.ListCount > 0 Then
+        Me.ComboBox1.DropDown
+    End If
+End Sub
+' ============================================================
+' ДОБАВИТЬ ПОДХОДЯЩИХ ISSUER В COMBOBOX
+' ============================================================
+Private Sub AddMatchingIssuers(ByVal sheetName As String, _
+                               ByVal searchText As String)
+Dim ws As Worksheet
+    Dim issuerCol As Long
+    Dim lastRow As Long
+    Dim r As Long
+    Dim issuer As String
+    If Not SheetExists(sheetName, SourceWB) Then Exit Sub
+    Set ws = SourceWB.Worksheets(sheetName)
+    issuerCol = GetHeaderColumn(ws, "Issuer")
+    If issuerCol = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
+    For r = 2 To lastRow
+        issuer = Trim(CStr(ws.Cells(r, issuerCol).value))
+        If Len(issuer) > 0 Then
+            If InStr(1, issuer, searchText, vbTextCompare) > 0 Then
+                If Not ComboContains(issuer) Then
+                    Me.ComboBox1.AddItem issuer
+                End If
+            End If
+        End If
+    Next r
+End Sub
+' ============================================================
+' ПРОВЕРКА: ЕСТЬ ЛИ УЖЕ ЗНАЧЕНИЕ В COMBOBOX
+' ============================================================
+Private Function ComboContains(ByVal value As String) As Boolean
+    Dim i As Long
+    ComboContains = False
+    For i = 0 To Me.ComboBox1.ListCount - 1
+        If StrComp(Me.ComboBox1.List(i), value, _
+                   vbTextCompare) = 0 Then
+            ComboContains = True
+            Exit Function
+        End If
+    Next i
+End Function
+' ============================================================
+' ВОССТАНОВИТЬ ПОЛНЫЙ СПИСОК
+' ============================================================
+Private Sub ReloadComboAll()
+    Dim dict As Object
+    Dim ws As Worksheet
+    Dim key As Variant
+    If SourceWB Is Nothing Then Exit Sub
+    Set dict = CreateObject("Scripting.Dictionary")
+    dict.CompareMode = vbTextCompare
+    If SheetExists("CLCRED1", SourceWB) Then
+        Set ws = SourceWB.Worksheets("CLCRED1")
+        AddIssuersFromSheet ws, dict
+    End If
+    If SheetExists("CLCRED2", SourceWB) Then
+        Set ws = SourceWB.Worksheets("CLCRED2")
+        AddIssuersFromSheet ws, dict
+    End If
+    IsLoadingCombo = True
+    Me.ComboBox1.Clear
+    For Each key In dict.Keys
+        Me.ComboBox1.AddItem CStr(key)
+    Next key
+    IsLoadingCombo = False
+End Sub
+' ============================================================
+' ОПРЕДЕЛЕНИЕ: НАЖАТ ЛИ PORTFOLIO 1
+' ============================================================
+Private Function Portfolio1Selected() As Boolean
+    Portfolio1Selected = Me.Портфель_1.value = True
+End Function
+' ============================================================
+' ОПРЕДЕЛЕНИЕ: НАЖАТ ЛИ PORTFOLIO 2
+' ============================================================
+Private Function Portfolio2Selected() As Boolean
+    Portfolio2Selected = Me.Портфель_2.value = True
+End Function
+' ============================================================
+' CHECKBOX PORTFOLIO 1
+' ============================================================
+Private Sub Портфель_1_Click()
+    ' Здесь специально ничего не обрабатываем.
+    '
+    ' Checkbox только запоминает выбор пользователя.
+    ' Фактическая обработка происходит после нажатия
+    ' CommandButton1.
+End Sub
+' ============================================================
+' CHECKBOX PORTFOLIO 2
+' ============================================================
+Private Sub Портфель_2_Click()
+    ' Аналогично Portfolio 1.
+    ' Обработка происходит по CommandButton1.
+End Sub
+' ============================================================
+' ОСНОВНАЯ КНОПКА
+' ============================================================
+Private Sub CommandButton1_Click()
+    Dim issuer As String
+    ' --------------------------------------------------------
+    ' Проверяем файл
+    ' --------------------------------------------------------
+    If SourceWB Is Nothing Then
+        MsgBox "Сначала выберите Excel-файл.", _
+               vbExclamation, "Файл не выбран"
+        Exit Sub
+    End If
+    ' --------------------------------------------------------
+    ' Проверяем Issuer
+    ' --------------------------------------------------------
+    issuer = Trim(Me.ComboBox1.value)
+    If Len(issuer) = 0 Then
+        MsgBox "Выберите эмитента.", _
+               vbExclamation, "Эмитент не выбран"
+        Exit Sub
+    End If
+    ' --------------------------------------------------------
+    ' Проверяем Portfolio
+    ' --------------------------------------------------------
+    If Not Portfolio1Selected() And _
+       Not Portfolio2Selected() Then
+        MsgBox "Выберите хотя бы один портфель.", _
+               vbExclamation, "Портфель не выбран"
+        Exit Sub
+    End If
+    ' --------------------------------------------------------
+    ' Очищаем предыдущий результат
+    ' --------------------------------------------------------
+    Me.ListBox1.Clear
+    ' --------------------------------------------------------
+    ' Обработка Portfolio 1
+    ' --------------------------------------------------------
+    If Portfolio1Selected() Then
+        ProcessPortfolio1 issuer
+    End If
+    ' --------------------------------------------------------
+    ' Обработка Portfolio 2
+    ' --------------------------------------------------------
+    If Portfolio2Selected() Then
+        ProcessPortfolio2 issuer
+    End If
+    ' --------------------------------------------------------
+    ' Если ничего не найдено
+    ' --------------------------------------------------------
+    If Me.ListBox1.ListCount = 0 Then
+        MsgBox "Для выбранного эмитента и портфеля " & _
+               "данные не найдены.", _
+               vbInformation, "Результат"
+    End If
+End Sub
+' ============================================================
+' PORTFOLIO 1
+'
+' CLCRED1
+' DLL_MML1
+' HML -> LimitGroup = CCLCRED1
+' FPL -> LimitGroup = CCLCRED1
+' ============================================================
+Private Sub ProcessPortfolio1(ByVal issuer As String)
+    ProcessRegularSheet "CLCRED1", issuer
+    ProcessRegularSheet "DLL_MML1", issuer
+    ProcessLimitGroupSheet "HML", issuer, "CCLCRED1"
+    ProcessLimitGroupSheet "FPL", issuer, "CCLCRED1"
+End Sub
+' ============================================================
+' PORTFOLIO 2
+'
+' CLCRED2
+' DLL_MML2
+' HML -> LimitGroup = CCLCRED2
+' FPL -> LimitGroup = CCLCRED2
+' ============================================================
+Private Sub ProcessPortfolio2(ByVal issuer As String)
+    ProcessRegularSheet "CLCRED2", issuer
+    ProcessRegularSheet "DLL_MML2", issuer
+    ProcessLimitGroupSheet "HML", issuer, "CCLCRED2"
+    ProcessLimitGroupSheet "FPL", issuer, "CCLCRED2"
+End Sub
+' ============================================================
+' ОБРАБОТКА ОБЫЧНЫХ ЛИСТОВ
+'
+' CLCRED1
+' CLCRED2
+' DLL_MML1
+' DLL_MML2
+' ============================================================
+Private Sub ProcessRegularSheet(ByVal sheetName As String, _
+                                ByVal issuer As String)
+    Dim ws As Worksheet
+    Dim issuerCol As Long
+    Dim zeusCol As Long
+    Dim pCodeCol As Long
+    Dim limitCol As Long
+    Dim exposureCol As Long
+    Dim expirationCol As Long
+    Dim commentCol As Long
+    Dim lastRow As Long
+    Dim r As Long
+    If Not SheetExists(sheetName, SourceWB) Then Exit Sub
+    Set ws = SourceWB.Worksheets(sheetName)
+    ' --------------------------------------------------------
+    ' Находим колонки
+    ' --------------------------------------------------------
+    issuerCol = GetHeaderColumn(ws, "Issuer")
+    zeusCol = GetHeaderColumn(ws, "ZeusCode")
+    ' Сначала ищем Code.
+    ' Если нет — ищем IssuerCode.
+    pCodeCol = GetHeaderColumn(ws, "Code")
+    If pCodeCol = 0 Then
+        pCodeCol = GetHeaderColumn(ws, "IssuerCode")
+    End If
+    limitCol = GetHeaderColumn(ws, "Limit")
+    exposureCol = GetHeaderColumn(ws, "Exposure")
+    expirationCol = GetHeaderColumn(ws, "LimitExpiration")
+    commentCol = GetHeaderColumn(ws, "Comment")
+    ' --------------------------------------------------------
+    ' Без Issuer обработать лист невозможно
+    ' --------------------------------------------------------
+    If issuerCol = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
+    ' --------------------------------------------------------
+    ' Ищем эмитента
+    ' --------------------------------------------------------
+    For r = 2 To lastRow
+        If StrComp( _
+            Trim(CStr(ws.Cells(r, issuerCol).value)), _
+            issuer, _
+            vbTextCompare) = 0 Then
+            AddResultToListBox _
+                ws, _
+                r, _
+                issuerCol, _
+                zeusCol, _
+                pCodeCol, _
+                limitCol, _
+                exposureCol, _
+                expirationCol, _
+                commentCol
+        End If
+    Next r
+End Sub
+' ============================================================
+' ОБРАБОТКА HML / FPL
+'
+' Дополнительно проверяем LimitGroup.
+'
+' Portfolio 1:
+' LimitGroup = CCLCRED1
+'
+' Portfolio 2:
+' LimitGroup = CCLCRED2
+' ============================================================
+Private Sub ProcessLimitGroupSheet(ByVal sheetName As String, _
+                                   ByVal issuer As String, _
+                                   ByVal requiredLimitGroup As String)
+    Dim ws As Worksheet
+    Dim issuerCol As Long
+    Dim limitGroupCol As Long
+    Dim zeusCol As Long
+    Dim pCodeCol As Long
+    Dim limitCol As Long
+    Dim exposureCol As Long
+    Dim expirationCol As Long
+    Dim commentCol As Long
+    Dim lastRow As Long
+    Dim r As Long
+    If Not SheetExists(sheetName, SourceWB) Then Exit Sub
+    Set ws = SourceWB.Worksheets(sheetName)
+    ' --------------------------------------------------------
+    ' Колонки
+    ' --------------------------------------------------------
+    issuerCol = GetHeaderColumn(ws, "Issuer")
+    limitGroupCol = GetHeaderColumn(ws, "LimitGroup")
+    zeusCol = GetHeaderColumn(ws, "ZeusCode")
+    pCodeCol = GetHeaderColumn(ws, "Code")
+    If pCodeCol = 0 Then
+        pCodeCol = GetHeaderColumn(ws, "IssuerCode")
+    End If
+    limitCol = GetHeaderColumn(ws, "Limit")
+    exposureCol = GetHeaderColumn(ws, "Exposure")
+    expirationCol = GetHeaderColumn(ws, "LimitExpiration")
+    commentCol = GetHeaderColumn(ws, "Comment")
+    If issuerCol = 0 Then Exit Sub
+    If limitGroupCol = 0 Then Exit Sub
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
+    ' --------------------------------------------------------
+    ' Поиск
+    ' --------------------------------------------------------
+    For r = 2 To lastRow
+        If StrComp( _
+            Trim(CStr(ws.Cells(r, issuerCol).value)), _
+            issuer, _
+            vbTextCompare) = 0 Then
+            If StrComp( _
+                Trim(CStr(ws.Cells(r, limitGroupCol).value)), _
+                requiredLimitGroup, _
+                vbTextCompare) = 0 Then
+                AddResultToListBox _
+                    ws, _
+                    r, _
+                    issuerCol, _
+                    zeusCol, _
+                    pCodeCol, _
+                    limitCol, _
+                    exposureCol, _
+                    expirationCol, _
+                    commentCol
+            End If
+        End If
+    Next r
+End Sub
+' ============================================================
+' ДОБАВЛЕНИЕ СТРОКИ В LISTBOX
+' ============================================================
+Private Sub AddResultToListBox( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal issuerCol As Long, _
+                    ByVal zeusCol As Long, _
+                    ByVal pCodeCol As Long, _
+                    ByVal limitCol As Long, _
+                    ByVal exposureCol As Long, _
+                    ByVal expirationCol As Long, _
+                    ByVal commentCol As Long)
+    Dim idx As Long
+    ' --------------------------------------------------------
+    ' Добавляем новую строку
+    ' --------------------------------------------------------
+    Me.ListBox1.AddItem
+    idx = Me.ListBox1.ListCount - 1
+    ' --------------------------------------------------------
+    ' Issuer
+    ' --------------------------------------------------------
+    Me.ListBox1.List(idx, 0) = _
+        GetCellValue(ws, rowNum, issuerCol)
+    ' --------------------------------------------------------
+    ' ZCode = ZeusCode
+    ' --------------------------------------------------------
+    Me.ListBox1.List(idx, 1) = _
+        GetCellValue(ws, rowNum, zeusCol)
+    ' --------------------------------------------------------
+    ' PCode = Code или IssuerCode
+    ' --------------------------------------------------------
+    Me.ListBox1.List(idx, 2) = _
+        GetCellValue(ws, rowNum, pCodeCol)
+    ' --------------------------------------------------------
+    ' Limit
+    ' --------------------------------------------------------
+    Me.ListBox1.List(idx, 3) = _
+        GetCellValue(ws, rowNum, limitCol)
+    ' --------------------------------------------------------
+    ' Exposure
+    ' --------------------------------------------------------
+    Me.ListBox1.List(idx, 4) = _
+        GetCellValue(ws, rowNum, exposureCol)
+    ' --------------------------------------------------------
+    ' LimitExpiration
+    ' --------------------------------------------------------
+    Me.ListBox1.List(idx, 5) = _
+        GetCellValue(ws, rowNum, expirationCol)
+    ' --------------------------------------------------------
+    ' Comment
+    ' --------------------------------------------------------
+    Me.ListBox1.List(idx, 6) = _
+        GetCellValue(ws, rowNum, commentCol)
+End Sub
+' ============================================================
+' ПОЛУЧЕНИЕ ЗНАЧЕНИЯ ЯЧЕЙКИ
+' ============================================================
+Private Function GetCellValue(ByVal ws As Worksheet, _
+                              ByVal rowNum As Long, _
+                              ByVal colNum As Long) As String
+    If colNum = 0 Then
+        GetCellValue = ""
     Else
-        FindColumnIndex = 0
+        GetCellValue = CStr(ws.Cells(rowNum, colNum).value)
     End If
 End Function
-' Помощник 2: Безопасное чтение значения (если столбца нет на листе, пишется "-")
-Private Function ReadCellValue(ws As Worksheet, r As Long, c As Integer) As String
-    If c > 0 Then
-        ReadCellValue = CStr(ws.Cells(r, c).Value)
-    Else
-        ReadCellValue = "-"
+' ============================================================
+' ПОИСК КОЛОНКИ ПО НАЗВАНИЮ ЗАГОЛОВКА
+'
+' Заголовки находятся в строке 1.
+' ============================================================
+Private Function GetHeaderColumn(ByVal ws As Worksheet, _
+                                 ByVal headerName As String) As Long
+    Dim lastCol As Long
+    Dim c As Long
+    Dim currentHeader As String
+    GetHeaderColumn = 0
+    lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    For c = 1 To lastCol
+        currentHeader = Trim(CStr(ws.Cells(1, c).value))
+        If StrComp(currentHeader, headerName, _
+                   vbTextCompare) = 0 Then
+            GetHeaderColumn = c
+            Exit Function
+        End If
+    Next c
+End Function
+' ============================================================
+' ПРОВЕРКА СУЩЕСТВОВАНИЯ ЛИСТА
+' ============================================================
+Private Function SheetExists(ByVal sheetName As String, _
+                             ByVal wb As Workbook) As Boolean
+    Dim ws As Worksheet
+    SheetExists = False
+    If wb Is Nothing Then Exit Function
+    On Error Resume Next
+    Set ws = wb.Worksheets(sheetName)
+    On Error GoTo 0
+    If Not ws Is Nothing Then
+        SheetExists = True
     End If
 End Function
+' ============================================================
+' ОБРАБОТКА BACKSPACE / DELETE
+' ============================================================
+Private Sub ComboBox1_KeyDown( _
+                    ByVal KeyCode As MSForms.ReturnInteger, _
+                    ByVal Shift As Integer)
+    If KeyCode = vbKeyBack Or KeyCode = vbKeyDelete Then
+        IsDeleting = True
+    End If
+End Sub
+' ============================================================
+' ЗАКРЫТИЕ USERFORM
+' ============================================================
+Private Sub UserForm_Terminate()
+    On Error Resume Next
+    If Not SourceWB Is Nothing Then
+        If SourceWB.Name <> ThisWorkbook.Name Then
+            SourceWB.Close SaveChanges:=False
+        End If
+    End If
+    Set SourceWB = Nothing
+    On Error GoTo 0
+End Sub
+
