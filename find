@@ -1,0 +1,43 @@
+Private Sub TextBox1_Change()
+    Dim ws As Worksheet
+    Dim rngData As Range
+    Dim cl As Range
+    Dim txt As String
+    Dim matchedVal As String
+    ' Если пользователь нажал Backspace/Delete —
+    ' не запускаем автодополнение
+    If IsDeleting Then
+        IsDeleting = False
+        Exit Sub
+    End If
+    txt = Me.TextBox1.Text
+    ' Если поле пустое — ничего не делаем
+    If Len(txt) = 0 Then Exit Sub
+    ' Рабочий лист
+    Set ws = ActiveSheet
+    ' Диапазон поиска
+    Set rngData = ws.Range("D2:D100000")
+    ' Ищем первое частичное совпадение
+    On Error Resume Next
+    Set cl = rngData.Find( _
+        What:=txt, _
+        LookIn:=xlValues, _
+        LookAt:=xlPart, _
+        MatchCase:=False _
+    )
+    On Error GoTo 0
+    If Not cl Is Nothing Then
+        matchedVal = CStr(cl.Value)
+        ' Проверяем, начинается ли найденное значение
+        ' с введённого текста
+        If LCase(Left(matchedVal, Len(txt))) = LCase(txt) Then
+            ' Подставляем оставшуюся часть
+            Me.TextBox1.Text = _
+                txt & Mid(matchedVal, Len(txt) + 1)
+            ' Оставляем выделенной только добавленную часть
+            Me.TextBox1.SelStart = Len(txt)
+            Me.TextBox1.SelLength = _
+                Len(matchedVal) - Len(txt)
+        End If
+    End If
+End Sub
