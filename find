@@ -538,6 +538,7 @@ Private Sub CommandButton1_Click()
     Dim issuer As Variant
     Dim settings As Variant
     Dim processedCount As Long
+    On Error GoTo ErrorHandler
     DebugLog "========================================"
     DebugLog "НАЖАТА CommandButton1"
     DebugLog "========================================"
@@ -553,8 +554,13 @@ Private Sub CommandButton1_Click()
         MsgBox "Выберите хотя бы одного эмитента.", vbExclamation, "Эмитент не выбран"
         Exit Sub
     End If
+    If PortfolioSettings Is Nothing Then
+        MsgBox "Не удалось получить настройки портфелей.", vbCritical, "Ошибка"
+        Exit Sub
+    End If
     Set OutputRows = New Collection
     Me.ListBox1.Clear
+    Application.ScreenUpdating = False
     keys = SelectedIssuers.Keys
     For Each issuer In keys
         DebugLog "----------------------------------------"
@@ -576,14 +582,24 @@ Private Sub CommandButton1_Click()
         End If
     Next issuer
     PutOutputToListBox
+    Application.ScreenUpdating = True
     If OutputRows.Count = 0 Then
-        MsgBox "Для выбранных эмитентов и назначенных портфелей данные не найдены.", vbInformation, "Результат"
-    Else
-        DebugLog "Итоговых строк: " & OutputRows.Count
+        MsgBox "Для выбранных эмитентов и назначенных портфелей данные не найдены.", _
+               vbInformation, "Результат"
+        Exit Sub
     End If
+    Exit Sub
+ErrorHandler:
+    Application.ScreenUpdating = True
+    Application.EnableEvents = True
     DebugLog "========================================"
-    DebugLog "ОБРАБОТКА ЗАВЕРШЕНА"
+    DebugLog "ОШИБКА CommandButton1"
+    DebugLog "Err.Number = " & Err.Number
+    DebugLog "Err.Description = " & Err.Description
     DebugLog "========================================"
+    MsgBox "Ошибка при формировании данных:" & vbCrLf & _
+           Err.Number & " - " & Err.Description, _
+           vbCritical, "Ошибка"
 End Sub
 '==========================================================
 ' ФОРМИРОВАНИЕ ДАННЫХ ПОРТФЕЛЯ
@@ -961,14 +977,26 @@ Private Sub CommandButton3_Click()
     Dim startRow As Long
     Dim lastRow As Long
     Dim skipColumn As Boolean
+    Dim rowsWritten As Long
     On Error GoTo ErrorHandler
+    DebugLog "========================================"
+    DebugLog "НАЖАТА CommandButton3"
+    DebugLog "========================================"
     If Me.ListBox1.ListCount = 0 Then
         MsgBox "В ListBox1 нет данных для записи.", vbExclamation, "Нет данных"
         Exit Sub
     End If
+    On Error Resume Next
     Set ws = ThisWorkbook.Worksheets("Sheet1")
+    On Error GoTo ErrorHandler
+    If ws Is Nothing Then
+        MsgBox "Лист Sheet1 не найден.", vbCritical, "Ошибка"
+        Exit Sub
+    End If
     startRow = 5
+    rowsWritten = Me.ListBox1.ListCount
     Application.ScreenUpdating = False
+    Application.EnableEvents = False
     For r = 0 To Me.ListBox1.ListCount - 1
         targetCol = 2
         For c = 0 To Me.ListBox1.ColumnCount - 1
@@ -988,23 +1016,13 @@ Private Sub CommandButton3_Click()
             targetCol = targetCol + 1
         Next c
     Next r
+    lastRow = startRow + rowsWritten - 1
+    Application.EnableEvents = True
     Application.ScreenUpdating = True
-    lastRow = startRow + Me.ListBox1.ListCount - 1
-    MsgBox "Данные успешно записаны на Sheet1." & vbCrLf & vbCrLf & _
-           "Начальная ячейка: B5" & vbCrLf & _
-           "Пропущены столбцы: F, J, M, P, S" & vbCrLf & _
-           "Последняя строка: " & lastRow & vbCrLf & _
-           "Записано строк: " & Me.ListBox1.ListCount, _
-           vbInformation, "Готово"
-    DebugLog "========================================"
-    DebugLog "ДАННЫЕ ЗАПИСАНЫ НА SHEET1"
-    DebugLog "Начальная ячейка: B5"
-    DebugLog "Пропущены столбцы: F, J, M, P, S"
-    DebugLog "Строк: " & Me.ListBox1.ListCount
-    DebugLog "Последняя строка: " & lastRow
-    DebugLog "========================================"
+    Unload Me
     Exit Sub
 ErrorHandler:
+    Application.EnableEvents = True
     Application.ScreenUpdating = True
     DebugLog "========================================"
     DebugLog "ОШИБКА ЗАПИСИ НА SHEET1"
@@ -1024,6 +1042,7 @@ Private Sub UserForm_Terminate()
     DebugLog "Закрытие UserForm."
     If Not SourceWB Is Nothing Then
         If SourceWB.Name <> ThisWorkbook.Name Then
+            DebugLog "Закрываем исходный файл: " & SourceWB.Name
             SourceWB.Close SaveChanges:=False
         End If
     End If
@@ -1034,5 +1053,7 @@ Private Sub UserForm_Terminate()
     Set PortfolioSettings = Nothing
     Set OutputRows = Nothing
     ActiveIssuer = ""
+    Application.EnableEvents = True
+    Application.ScreenUpdating = True
     On Error GoTo 0
 End Sub
