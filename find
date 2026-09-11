@@ -2,7 +2,16 @@ Option Explicit
 
 ' ============================================================
 ' MOUSE WHEEL FOR MSFORMS LISTBOX
-' Excel VBA7 / 32-bit / 64-bit
+' Excel VBA 32-bit / 64-bit
+'
+' ВАЖНО:
+' Этот код должен находиться в ОБЫЧНОМ стандартном Module.
+' НЕ в UserForm и НЕ в модуле листа.
+' ============================================================
+
+
+' ============================================================
+' WINDOWS API
 ' ============================================================
 
 #If VBA7 Then
@@ -28,7 +37,7 @@ Option Explicit
         ByVal hHook As LongPtr, _
         ByVal nCode As Long, _
         ByVal wParam As LongPtr, _
-        ByRef lParam As MOUSEHOOKSTRUCT) As LongPtr
+        ByRef lParam As MSLLHOOKSTRUCT) As LongPtr
 
     Private Declare PtrSafe Function PostMessage Lib "user32" _
         Alias "PostMessageA" ( _
@@ -60,7 +69,7 @@ Option Explicit
         ByVal hHook As Long, _
         ByVal nCode As Long, _
         ByVal wParam As Long, _
-        ByRef lParam As MOUSEHOOKSTRUCT) As Long
+        ByRef lParam As MSLLHOOKSTRUCT) As Long
 
     Private Declare Function PostMessage Lib "user32" _
         Alias "PostMessageA" ( _
@@ -71,6 +80,10 @@ Option Explicit
 
 #End If
 
+
+' ============================================================
+' CONSTANTS
+' ============================================================
 
 Private Const WH_MOUSE_LL As Long = 14
 Private Const HC_ACTION As Long = 0
@@ -83,24 +96,41 @@ Private Const WM_KEYUP As Long = &H101
 Private Const VK_UP As Long = &H26
 Private Const VK_DOWN As Long = &H28
 
+' Колесо мыши обычно передаёт +/-120
+Private Const WHEEL_DELTA As Long = 120
+
+
+' ============================================================
+' TYPES
+' ============================================================
 
 Private Type POINTAPI
-
     X As Long
     Y As Long
-
 End Type
 
 
+' ВАЖНО:
+' Для WH_MOUSE_LL используется именно MSLLHOOKSTRUCT.
+'
+' Структура:
+'
+' POINT pt
+' HWND  hwnd
+' DWORD mouseData
+' DWORD flags
+' DWORD time
+' ULONG_PTR dwExtraInfo
+'
 #If VBA7 Then
 
-Private Type MOUSEHOOKSTRUCT
-
+Private Type MSLLHOOKSTRUCT
     pt As POINTAPI
     hwnd As LongPtr
-    wHitTestCode As Long
+    mouseData As Long
+    flags As Long
+    time As Long
     dwExtraInfo As LongPtr
-
 End Type
 
 Private mMouseHook As LongPtr
@@ -108,13 +138,13 @@ Private mListBoxHwnd As LongPtr
 
 #Else
 
-Private Type MOUSEHOOKSTRUCT
-
+Private Type MSLLHOOKSTRUCT
     pt As POINTAPI
     hwnd As Long
-    wHitTestCode As Long
+    mouseData As Long
+    flags As Long
+    time As Long
     dwExtraInfo As Long
-
 End Type
 
 Private mMouseHook As Long
@@ -122,6 +152,10 @@ Private mListBoxHwnd As Long
 
 #End If
 
+
+' ============================================================
+' GLOBAL STATE
+' ============================================================
 
 Private mListBox As MSForms.ListBox
 Private mHooked As Boolean
@@ -145,11 +179,20 @@ Public Sub HookListBoxScroll(ByVal ctl As MSForms.ListBox)
 
     If ctl Is Nothing Then Exit Sub
 
-    GetCursorPos pt
+    ' Получаем координаты мыши
+    If GetCursorPos(pt) = 0 Then Exit Sub
 
+    ' Получаем HWND окна под мышью
     hwndUnderCursor = WindowFromPoint(pt.X, pt.Y)
 
-    ' Уже подключены к этому ListBox
+    If hwndUnderCursor = 0 Then Exit Sub
+
+
+    ' --------------------------------------------------------
+    ' Если hook уже установлен на этот же ListBox,
+    ' ничего делать не нужно.
+    ' --------------------------------------------------------
+
     If mHooked Then
 
         If hwndUnderCursor = mListBoxHwnd Then
@@ -158,13 +201,21 @@ Public Sub HookListBoxScroll(ByVal ctl As MSForms.ListBox)
 
     End If
 
+
+    ' На всякий случай удаляем старый hook
     UnhookListBoxScroll
 
+
+    ' Запоминаем ListBox
     Set mListBox = ctl
 
+    ' Запоминаем его HWND
     mListBoxHwnd = hwndUnderCursor
 
-#If VBA7 Then
+
+    ' --------------------------------------------------------
+    ' Устанавливаем Low Level Mouse Hook
+    ' --------------------------------------------------------
 
     mMouseHook = SetWindowsHookEx( _
                     WH_MOUSE_LL, _
@@ -172,15 +223,6 @@ Public Sub HookListBoxScroll(ByVal ctl As MSForms.ListBox)
                     0, _
                     0)
 
-#Else
-
-    mMouseHook = SetWindowsHookEx( _
-                    WH_MOUSE_LL, _
-                    AddressOf MouseProc, _
-                    0, _
-                    0)
-
-#End If
 
     If mMouseHook <> 0 Then
 
@@ -195,6 +237,7 @@ Public Sub HookListBoxScroll(ByVal ctl As MSForms.ListBox)
     End If
 
     Exit Sub
+
 
 ErrorHandler:
 
@@ -212,9 +255,7 @@ Public Sub UnhookListBoxScroll()
     On Error Resume Next
 
     If mMouseHook <> 0 Then
-
         UnhookWindowsHookEx mMouseHook
-
     End If
 
     mMouseHook = 0
@@ -235,14 +276,14 @@ End Sub
 Private Function MouseProc( _
                     ByVal nCode As Long, _
                     ByVal wParam As LongPtr, _
-                    ByRef lParam As MOUSEHOOKSTRUCT) As LongPtr
+                    ByRef lParam As MSLLHOOKSTRUCT) As LongPtr
 
 #Else
 
 Private Function MouseProc( _
                     ByVal nCode As Long, _
                     ByVal wParam As Long, _
-                    ByRef lParam As MOUSEHOOKSTRUCT) As Long
+                    ByRef lParam As MSLLHOOKSTRUCT) As Long
 
 #End If
 
@@ -252,49 +293,92 @@ Private Function MouseProc( _
     Dim hwndUnderCursor As Long
 #End If
 
+    Dim wheelDelta As Long
+
+
     On Error GoTo ErrorHandler
 
-    If nCode = HC_ACTION Then
 
-        If wParam = WM_MOUSEWHEEL Then
+    ' --------------------------------------------------------
+    ' Если Windows говорит, что это не ACTION,
+    ' передаём событие дальше.
+    ' --------------------------------------------------------
 
-            hwndUnderCursor = WindowFromPoint( _
-                                lParam.pt.X, _
-                                lParam.pt.Y)
+    If nCode <> HC_ACTION Then
 
-            If hwndUnderCursor = mListBoxHwnd Then
+        MouseProc = CallNextHookEx( _
+                        mMouseHook, _
+                        nCode, _
+                        wParam, _
+                        lParam)
 
-                ' ------------------------------------------------
-                ' Колесо вверх / вниз.
-                '
-                ' В MOUSEHOOKSTRUCT параметр wHitTestCode
-                ' позволяет определить направление в данной
-                ' реализации hook.
-                ' ------------------------------------------------
+        Exit Function
 
-                If lParam.hwnd > 0 Then
+    End If
 
-                    SendListBoxKey VK_UP
 
-                Else
+    ' --------------------------------------------------------
+    ' Нас интересует только WM_MOUSEWHEEL
+    ' --------------------------------------------------------
 
-                    SendListBoxKey VK_DOWN
+    If wParam = WM_MOUSEWHEEL Then
 
-                End If
+        ' Определяем окно непосредственно под курсором
+        hwndUnderCursor = WindowFromPoint( _
+                            lParam.pt.X, _
+                            lParam.pt.Y)
 
-                MouseProc = 1
 
-                Exit Function
+        ' ----------------------------------------------------
+        ' Проверяем, что курсор находится над нашим ListBox
+        ' ----------------------------------------------------
 
-            Else
+        If hwndUnderCursor = mListBoxHwnd Then
 
-                UnhookListBoxScroll
+            ' ------------------------------------------------
+            ' mouseData:
+            '
+            ' верхние 16 бит содержат WHEEL_DELTA.
+            '
+            ' > 0  = колесо вверх
+            ' < 0  = колесо вниз
+            ' ------------------------------------------------
+
+            wheelDelta = lParam.mouseData \ &H10000
+
+
+            If wheelDelta > 0 Then
+
+                ' Колесо вверх
+                SendListBoxKey VK_UP
+
+            ElseIf wheelDelta < 0 Then
+
+                ' Колесо вниз
+                SendListBoxKey VK_DOWN
 
             End If
+
+
+            ' ------------------------------------------------
+            ' Не передаём событие дальше.
+            '
+            ' Это предотвращает дополнительную прокрутку
+            ' Excel/UserForm.
+            ' ------------------------------------------------
+
+            MouseProc = 1
+
+            Exit Function
 
         End If
 
     End If
+
+
+    ' --------------------------------------------------------
+    ' Все остальные события передаём следующему hook.
+    ' --------------------------------------------------------
 
     MouseProc = CallNextHookEx( _
                     mMouseHook, _
@@ -304,17 +388,23 @@ Private Function MouseProc( _
 
     Exit Function
 
+
 ErrorHandler:
 
-    UnhookListBoxScroll
+    ' В callback нельзя оставлять ошибку необработанной.
+    ' При ошибке просто передаём событие дальше.
 
-    MouseProc = 0
+    MouseProc = CallNextHookEx( _
+                    mMouseHook, _
+                    nCode, _
+                    wParam, _
+                    lParam)
 
 End Function
 
 
 ' ============================================================
-' ОТПРАВКА КЛАВИШИ В LISTBOX
+' SEND KEY TO LISTBOX
 ' ============================================================
 
 Private Sub SendListBoxKey(ByVal virtualKey As Long)
@@ -329,16 +419,21 @@ Private Sub SendListBoxKey(ByVal virtualKey As Long)
 
 #End If
 
+
     If mListBoxHwnd = 0 Then Exit Sub
 
     hWnd = mListBoxHwnd
 
+
+    ' Нажатие клавиши
     PostMessage _
         hWnd, _
         WM_KEYDOWN, _
         virtualKey, _
         0
 
+
+    ' Отпускание клавиши
     PostMessage _
         hWnd, _
         WM_KEYUP, _
