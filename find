@@ -6,9 +6,6 @@ Option Explicit
 
 Private Const OUTPUT_COLUMNS As Long = 15
 
-' Размер шага при увеличении массива результатов
-Private Const OUTPUT_CAPACITY_STEP As Long = 50
-
 ' ============================================================
 ' ИНДЕКСЫ КОЛОНОК LISTBOX1
 ' ============================================================
@@ -30,120 +27,33 @@ Private Const COL_EXPIRATION As Long = 13
 Private Const COL_COMMENT As Long = 14
 
 ' ============================================================
-' GLOBAL
+' ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ
 ' ============================================================
 
 Private SourceWB As Workbook
 
-' Кэш уникальных эмитентов
+' Список уникальных эмитентов
 Private Issuers() As String
 Private IssuerCount As Long
 
-' Флаг для предотвращения лишних событий ComboBox
+' Флаг для событий ComboBox
 Private IsLoadingSearch As Boolean
-
-' ============================================================
-' КЭШ ДАННЫХ
-' ============================================================
-
-Private CachesLoaded As Boolean
-
-' Кэш CLCRED1
-Private CLCRED1Data As Variant
-Private CLCRED1Rows As Long
-Private CLCRED1IssuerCol As Long
-Private CLCRED1AssetCol As Long
-Private CLCRED1ISINCol As Long
-Private CLCRED1TickerCol As Long
-Private CLCRED1ZeusCol As Long
-Private CLCRED1CodeCol As Long
-Private CLCRED1RatingCol As Long
-Private CLCRED1LimitCol As Long
-Private CLCRED1ExposureCol As Long
-Private CLCRED1ExpirationCol As Long
-Private CLCRED1CommentCol As Long
-
-' Кэш CLCRED2
-Private CLCRED2Data As Variant
-Private CLCRED2Rows As Long
-Private CLCRED2IssuerCol As Long
-Private CLCRED2AssetCol As Long
-Private CLCRED2ISINCol As Long
-Private CLCRED2TickerCol As Long
-Private CLCRED2ZeusCol As Long
-Private CLCRED2CodeCol As Long
-Private CLCRED2RatingCol As Long
-Private CLCRED2LimitCol As Long
-Private CLCRED2ExposureCol As Long
-Private CLCRED2ExpirationCol As Long
-Private CLCRED2CommentCol As Long
-
-' Кэш FPL
-Private FPLData As Variant
-Private FPLRows As Long
-Private FPLIssuerCol As Long
-Private FPLLimitGroupCol As Long
-Private FPLAssetCol As Long
-Private FPLISINCol As Long
-Private FPLTickerCol As Long
-Private FPLLimitCol As Long
-Private FPLExposureCol As Long
-
-' Кэш HML
-Private HMLData As Variant
-Private HMLRows As Long
-Private HMLIssuerCol As Long
-Private HMLLimitGroupCol As Long
-Private HMLAssetCol As Long
-Private HMLISINCol As Long
-Private HMLTickerCol As Long
-Private HMLLimitCol As Long
-Private HMLExposureCol As Long
-
-' Кэш DLL_MML1
-Private DLL1Data As Variant
-Private DLL1Rows As Long
-Private DLL1IssuerCol As Long
-Private DLL1AssetCol As Long
-Private DLL1ISINCol As Long
-Private DLL1TickerCol As Long
-Private DLL1LimitCol As Long
-Private DLL1ExposureCol As Long
-
-' Кэш DLL_MML2
-Private DLL2Data As Variant
-Private DLL2Rows As Long
-Private DLL2IssuerCol As Long
-Private DLL2AssetCol As Long
-Private DLL2ISINCol As Long
-Private DLL2TickerCol As Long
-Private DLL2LimitCol As Long
-Private DLL2ExposureCol As Long
-
-' ============================================================
-' ИНДЕКСЫ АГРЕГАТНЫХ СТРОК
-' ============================================================
-
-Private CLCRED1Index As Object
-Private CLCRED2Index As Object
-Private FPLIndex As Object
-Private HMLIndex As Object
-Private DLL1Index As Object
-Private DLL2Index As Object
 
 ' ============================================================
 ' МАССИВ РЕЗУЛЬТАТОВ
 ' ============================================================
 
-Private OutputData() As Variant
-Private OutputRowCount As Long
-Private OutputCapacity As Long
+Private OutputRows As Collection
 
 ' ============================================================
-' INITIALIZE
+' ИНИЦИАЛИЗАЦИЯ USERFORM
 ' ============================================================
 
 Private Sub UserForm_Initialize()
+
+    ' --------------------------------------------------------
+    ' ComboBox поиска
+    ' --------------------------------------------------------
 
     With Me.ComboBox1
 
@@ -154,6 +64,10 @@ Private Sub UserForm_Initialize()
         .MatchEntry = fmMatchEntryNone
 
     End With
+
+    ' --------------------------------------------------------
+    ' ListBox2 - поиск эмитентов
+    ' --------------------------------------------------------
 
     With Me.ListBox2
 
@@ -169,6 +83,10 @@ Private Sub UserForm_Initialize()
         .MultiSelect = fmMultiSelectMulti
 
     End With
+
+    ' --------------------------------------------------------
+    ' ListBox1 - результат
+    ' --------------------------------------------------------
 
     With Me.ListBox1
 
@@ -197,7 +115,7 @@ Private Sub UserForm_Initialize()
 
     End With
 
-    CachesLoaded = False
+    Set OutputRows = New Collection
 
     DebugLog "========================================"
     DebugLog "USERFORM INITIALIZED"
@@ -228,7 +146,6 @@ Private Sub CommandButton2_Click()
     On Error GoTo ErrorHandler
 
     Application.ScreenUpdating = False
-    Application.EnableEvents = False
 
     ' --------------------------------------------------------
     ' Закрываем предыдущий файл
@@ -274,24 +191,11 @@ Private Sub CommandButton2_Click()
     End If
 
     ' --------------------------------------------------------
-    ' Сбрасываем старый кэш
-    ' --------------------------------------------------------
-
-    ClearAllCaches
-
-    ' --------------------------------------------------------
-    ' Загружаем данные в память
-    ' --------------------------------------------------------
-
-    LoadAllCaches
-
-    ' --------------------------------------------------------
-    ' Загружаем уникальных эмитентов
+    ' Загружаем список эмитентов
     ' --------------------------------------------------------
 
     LoadIssuers
 
-    Application.EnableEvents = True
     Application.ScreenUpdating = True
 
     MsgBox _
@@ -304,7 +208,6 @@ Private Sub CommandButton2_Click()
 
 ErrorHandler:
 
-    Application.EnableEvents = True
     Application.ScreenUpdating = True
 
     DebugLog "========================================"
@@ -318,590 +221,6 @@ ErrorHandler:
         Err.Number & " - " & Err.Description, _
         vbCritical, _
         "Ошибка"
-
-End Sub
-
-' ============================================================
-' ЗАГРУЗКА ВСЕХ КЭШЕЙ
-' ============================================================
-
-Private Sub LoadAllCaches()
-
-    DebugLog "========================================"
-    DebugLog "НАЧАЛО ЗАГРУЗКИ КЭШЕЙ"
-    DebugLog "========================================"
-
-    CachesLoaded = False
-
-    ' --------------------------------------------------------
-    ' CLCRED1
-    ' --------------------------------------------------------
-
-    If SheetExists("CLCRED1", SourceWB) Then
-
-        LoadCLCREDCache _
-            "CLCRED1", _
-            CLCRED1Data, _
-            CLCRED1Rows, _
-            CLCRED1IssuerCol, _
-            CLCRED1AssetCol, _
-            CLCRED1ISINCol, _
-            CLCRED1TickerCol, _
-            CLCRED1ZeusCol, _
-            CLCRED1CodeCol, _
-            CLCRED1RatingCol, _
-            CLCRED1LimitCol, _
-            CLCRED1ExposureCol, _
-            CLCRED1ExpirationCol, _
-            CLCRED1CommentCol, _
-            CLCRED1Index
-
-    Else
-
-        DebugLog "CLCRED1 отсутствует."
-
-    End If
-
-    ' --------------------------------------------------------
-    ' CLCRED2
-    ' --------------------------------------------------------
-
-    If SheetExists("CLCRED2", SourceWB) Then
-
-        LoadCLCREDCache _
-            "CLCRED2", _
-            CLCRED2Data, _
-            CLCRED2Rows, _
-            CLCRED2IssuerCol, _
-            CLCRED2AssetCol, _
-            CLCRED2ISINCol, _
-            CLCRED2TickerCol, _
-            CLCRED2ZeusCol, _
-            CLCRED2CodeCol, _
-            CLCRED2RatingCol, _
-            CLCRED2LimitCol, _
-            CLCRED2ExposureCol, _
-            CLCRED2ExpirationCol, _
-            CLCRED2CommentCol, _
-            CLCRED2Index
-
-    Else
-
-        DebugLog "CLCRED2 отсутствует."
-
-    End If
-
-    ' --------------------------------------------------------
-    ' FPL
-    ' --------------------------------------------------------
-
-    If SheetExists("FPL", SourceWB) Then
-
-        LoadStandardCache _
-            "FPL", _
-            FPLData, _
-            FPLRows, _
-            FPLIssuerCol, _
-            FPLLimitGroupCol, _
-            FPLAssetCol, _
-            FPLISINCol, _
-            FPLTickerCol, _
-            FPLLimitCol, _
-            FPLExposureCol, _
-            FPLIndex
-
-    Else
-
-        DebugLog "FPL отсутствует."
-
-    End If
-
-    ' --------------------------------------------------------
-    ' HML
-    ' --------------------------------------------------------
-
-    If SheetExists("HML", SourceWB) Then
-
-        LoadStandardCache _
-            "HML", _
-            HMLData, _
-            HMLRows, _
-            HMLIssuerCol, _
-            HMLLimitGroupCol, _
-            HMLAssetCol, _
-            HMLISINCol, _
-            HMLTickerCol, _
-            HMLLimitCol, _
-            HMLExposureCol, _
-            HMLIndex
-
-    Else
-
-        DebugLog "HML отсутствует."
-
-    End If
-
-    ' --------------------------------------------------------
-    ' DLL_MML1
-    ' --------------------------------------------------------
-
-    If SheetExists("DLL_MML1", SourceWB) Then
-
-        LoadDLLCache _
-            "DLL_MML1", _
-            DLL1Data, _
-            DLL1Rows, _
-            DLL1IssuerCol, _
-            DLL1AssetCol, _
-            DLL1ISINCol, _
-            DLL1TickerCol, _
-            DLL1LimitCol, _
-            DLL1ExposureCol, _
-            DLL1Index
-
-    Else
-
-        DebugLog "DLL_MML1 отсутствует."
-
-    End If
-
-    ' --------------------------------------------------------
-    ' DLL_MML2
-    ' --------------------------------------------------------
-
-    If SheetExists("DLL_MML2", SourceWB) Then
-
-        LoadDLLCache _
-            "DLL_MML2", _
-            DLL2Data, _
-            DLL2Rows, _
-            DLL2IssuerCol, _
-            DLL2AssetCol, _
-            DLL2ISINCol, _
-            DLL2TickerCol, _
-            DLL2LimitCol, _
-            DLL2ExposureCol, _
-            DLL2Index
-
-    Else
-
-        DebugLog "DLL_MML2 отсутствует."
-
-    End If
-
-    CachesLoaded = True
-
-    DebugLog "========================================"
-    DebugLog "ЗАГРУЗКА КЭШЕЙ ЗАВЕРШЕНА"
-    DebugLog "========================================"
-
-End Sub
-
-' ============================================================
-' ЗАГРУЗКА CLCRED В КЭШ
-' ============================================================
-
-Private Sub LoadCLCREDCache( _
-                    ByVal sheetName As String, _
-                    ByRef data As Variant, _
-                    ByRef rowCount As Long, _
-                    ByRef issuerCol As Long, _
-                    ByRef assetCol As Long, _
-                    ByRef isinCol As Long, _
-                    ByRef tickerCol As Long, _
-                    ByRef zeusCol As Long, _
-                    ByRef codeCol As Long, _
-                    ByRef ratingCol As Long, _
-                    ByRef limitCol As Long, _
-                    ByRef exposureCol As Long, _
-                    ByRef expirationCol As Long, _
-                    ByRef commentCol As Long, _
-                    ByRef indexDict As Object)
-
-    Dim ws As Worksheet
-    Dim lastRow As Long
-    Dim lastCol As Long
-
-    Set ws = SourceWB.Worksheets(sheetName)
-
-    issuerCol = GetHeaderColumn(ws, "Issuer")
-    assetCol = GetHeaderColumn(ws, "Asset")
-    isinCol = GetHeaderColumn(ws, "ISIN")
-    tickerCol = GetHeaderColumn(ws, "ticker")
-
-    zeusCol = GetHeaderColumn(ws, "ZeusCode")
-
-    If zeusCol = 0 Then
-        zeusCol = GetHeaderColumn(ws, "Zeus")
-    End If
-
-    codeCol = GetHeaderColumn(ws, "Code")
-
-    If codeCol = 0 Then
-        codeCol = GetHeaderColumn(ws, "IssuerCode")
-    End If
-
-    ratingCol = GetHeaderColumn(ws, "Rating")
-    limitCol = GetHeaderColumn(ws, "Limit")
-    exposureCol = GetHeaderColumn(ws, "Exposure")
-    expirationCol = GetHeaderColumn(ws, "LimitExpiration")
-    commentCol = GetHeaderColumn(ws, "Comment")
-
-    rowCount = 0
-
-    If issuerCol = 0 Then
-
-        DebugLog _
-            sheetName & _
-            ": Issuer не найден."
-
-        Set indexDict = CreateObject("Scripting.Dictionary")
-
-        Exit Sub
-
-    End If
-
-    lastRow = ws.Cells( _
-                    ws.Rows.Count, _
-                    issuerCol).End(xlUp).Row
-
-    If lastRow < 2 Then
-
-        Set indexDict = CreateObject("Scripting.Dictionary")
-
-        Exit Sub
-
-    End If
-
-    lastCol = ws.Cells( _
-                    1, _
-                    ws.Columns.Count).End(xlToLeft).Column
-
-    data = ws.Range( _
-                ws.Cells(1, 1), _
-                ws.Cells(lastRow, lastCol)).Value2
-
-    rowCount = lastRow - 1
-
-    Set indexDict = _
-        CreateObject("Scripting.Dictionary")
-
-    indexDict.CompareMode = vbTextCompare
-
-    BuildCLCREDIndex _
-        data, _
-        rowCount, _
-        issuerCol, _
-        assetCol, _
-        isinCol, _
-        tickerCol, _
-        indexDict
-
-    DebugLog _
-        sheetName & _
-        ": строк загружено = " & _
-        rowCount
-
-    DebugLog _
-        sheetName & _
-        ": агрегатных эмитентов = " & _
-        indexDict.Count
-
-End Sub
-
-' ============================================================
-' ЗАГРУЗКА FPL / HML
-' ============================================================
-
-Private Sub LoadStandardCache( _
-                    ByVal sheetName As String, _
-                    ByRef data As Variant, _
-                    ByRef rowCount As Long, _
-                    ByRef issuerCol As Long, _
-                    ByRef limitGroupCol As Long, _
-                    ByRef assetCol As Long, _
-                    ByRef isinCol As Long, _
-                    ByRef tickerCol As Long, _
-                    ByRef limitCol As Long, _
-                    ByRef exposureCol As Long, _
-                    ByRef indexDict As Object)
-
-    Dim ws As Worksheet
-    Dim lastRow As Long
-    Dim lastCol As Long
-
-    Set ws = SourceWB.Worksheets(sheetName)
-
-    issuerCol = GetHeaderColumn(ws, "Issuer")
-    limitGroupCol = GetHeaderColumn(ws, "LimitGroup")
-    assetCol = GetHeaderColumn(ws, "Asset")
-    isinCol = GetHeaderColumn(ws, "ISIN")
-    tickerCol = GetHeaderColumn(ws, "ticker")
-    limitCol = GetHeaderColumn(ws, "Limit")
-    exposureCol = GetHeaderColumn(ws, "Exposure")
-
-    rowCount = 0
-
-    Set indexDict = _
-        CreateObject("Scripting.Dictionary")
-
-    indexDict.CompareMode = vbTextCompare
-
-    If issuerCol = 0 Then
-
-        DebugLog _
-            sheetName & _
-            ": Issuer не найден."
-
-        Exit Sub
-
-    End If
-
-    lastRow = ws.Cells( _
-                    ws.Rows.Count, _
-                    issuerCol).End(xlUp).Row
-
-    If lastRow < 2 Then Exit Sub
-
-    lastCol = ws.Cells( _
-                    1, _
-                    ws.Columns.Count).End(xlToLeft).Column
-
-    data = ws.Range( _
-                ws.Cells(1, 1), _
-                ws.Cells(lastRow, lastCol)).Value2
-
-    rowCount = lastRow - 1
-
-    BuildStandardIndex _
-        data, _
-        rowCount, _
-        issuerCol, _
-        limitGroupCol, _
-        assetCol, _
-        isinCol, _
-        tickerCol, _
-        indexDict
-
-    DebugLog _
-        sheetName & _
-        ": строк загружено = " & _
-        rowCount
-
-    DebugLog _
-        sheetName & _
-        ": агрегатных ключей = " & _
-        indexDict.Count
-
-End Sub
-
-' ============================================================
-' ЗАГРУЗКА DLL
-' ============================================================
-
-Private Sub LoadDLLCache( _
-                    ByVal sheetName As String, _
-                    ByRef data As Variant, _
-                    ByRef rowCount As Long, _
-                    ByRef issuerCol As Long, _
-                    ByRef assetCol As Long, _
-                    ByRef isinCol As Long, _
-                    ByRef tickerCol As Long, _
-                    ByRef limitCol As Long, _
-                    ByRef exposureCol As Long, _
-                    ByRef indexDict As Object)
-
-    Dim ws As Worksheet
-    Dim lastRow As Long
-    Dim lastCol As Long
-
-    Set ws = SourceWB.Worksheets(sheetName)
-
-    issuerCol = GetHeaderColumn(ws, "Issuer")
-    assetCol = GetHeaderColumn(ws, "Asset")
-    isinCol = GetHeaderColumn(ws, "ISIN")
-    tickerCol = GetHeaderColumn(ws, "ticker")
-    limitCol = GetHeaderColumn(ws, "Limit")
-    exposureCol = GetHeaderColumn(ws, "Exposure")
-
-    rowCount = 0
-
-    Set indexDict = _
-        CreateObject("Scripting.Dictionary")
-
-    indexDict.CompareMode = vbTextCompare
-
-    If issuerCol = 0 Then
-
-        DebugLog _
-            sheetName & _
-            ": Issuer не найден."
-
-        Exit Sub
-
-    End If
-
-    lastRow = ws.Cells( _
-                    ws.Rows.Count, _
-                    issuerCol).End(xlUp).Row
-
-    If lastRow < 2 Then Exit Sub
-
-    lastCol = ws.Cells( _
-                    1, _
-                    ws.Columns.Count).End(xlToLeft).Column
-
-    data = ws.Range( _
-                ws.Cells(1, 1), _
-                ws.Cells(lastRow, lastCol)).Value2
-
-    rowCount = lastRow - 1
-
-    BuildStandardIndex _
-        data, _
-        rowCount, _
-        issuerCol, _
-        0, _
-        assetCol, _
-        isinCol, _
-        tickerCol, _
-        indexDict
-
-    DebugLog _
-        sheetName & _
-        ": строк загружено = " & _
-        rowCount
-
-    DebugLog _
-        sheetName & _
-        ": агрегатных эмитентов = " & _
-        indexDict.Count
-
-End Sub
-
-' ============================================================
-' ИНДЕКС CLCRED
-' ============================================================
-
-Private Sub BuildCLCREDIndex( _
-                    ByRef data As Variant, _
-                    ByVal rowCount As Long, _
-                    ByVal issuerCol As Long, _
-                    ByVal assetCol As Long, _
-                    ByVal isinCol As Long, _
-                    ByVal tickerCol As Long, _
-                    ByRef indexDict As Object)
-
-    Dim r As Long
-    Dim issuer As String
-
-    For r = 2 To rowCount + 1
-
-        issuer = _
-            Trim$( _
-                SafeArrayValue( _
-                    data, _
-                    r, _
-                    issuerCol))
-
-        If Len(issuer) > 0 Then
-
-            If IsAggregateArrayRow( _
-                    data, _
-                    r, _
-                    assetCol, _
-                    isinCol, _
-                    tickerCol) Then
-
-                If Not indexDict.Exists(issuer) Then
-
-                    indexDict.Add _
-                        issuer, _
-                        r
-
-                End If
-
-            End If
-
-        End If
-
-    Next r
-
-End Sub
-
-' ============================================================
-' ИНДЕКС FPL / HML / DLL
-' ============================================================
-
-Private Sub BuildStandardIndex( _
-                    ByRef data As Variant, _
-                    ByVal rowCount As Long, _
-                    ByVal issuerCol As Long, _
-                    ByVal limitGroupCol As Long, _
-                    ByVal assetCol As Long, _
-                    ByVal isinCol As Long, _
-                    ByVal tickerCol As Long, _
-                    ByRef indexDict As Object)
-
-    Dim r As Long
-    Dim issuer As String
-    Dim limitGroup As String
-    Dim key As String
-
-    For r = 2 To rowCount + 1
-
-        issuer = _
-            Trim$( _
-                SafeArrayValue( _
-                    data, _
-                    r, _
-                    issuerCol))
-
-        If Len(issuer) = 0 Then GoTo NextRow
-
-        If Not IsAggregateArrayRow( _
-                    data, _
-                    r, _
-                    assetCol, _
-                    isinCol, _
-                    tickerCol) Then
-
-            GoTo NextRow
-
-        End If
-
-        If limitGroupCol > 0 Then
-
-            limitGroup = _
-                Trim$( _
-                    SafeArrayValue( _
-                        data, _
-                        r, _
-                        limitGroupCol))
-
-            key = _
-                MakeLimitGroupKey( _
-                    issuer, _
-                    limitGroup)
-
-        Else
-
-            key = _
-                MakeIssuerKey(issuer)
-
-        End If
-
-        If Not indexDict.Exists(key) Then
-
-            indexDict.Add _
-                key, _
-                r
-
-        End If
-
-NextRow:
-
-    Next r
 
 End Sub
 
@@ -925,25 +244,39 @@ Private Sub LoadIssuers()
 
     Erase Issuers
 
+    ' --------------------------------------------------------
+    ' CLCRED1
+    ' --------------------------------------------------------
+
     If SheetExists("CLCRED1", SourceWB) Then
 
-        Set ws = SourceWB.Worksheets("CLCRED1")
+        Set ws = _
+            SourceWB.Worksheets("CLCRED1")
 
         AddIssuersToDictionary _
             ws, _
             dict
 
     End If
+
+    ' --------------------------------------------------------
+    ' CLCRED2
+    ' --------------------------------------------------------
 
     If SheetExists("CLCRED2", SourceWB) Then
 
-        Set ws = SourceWB.Worksheets("CLCRED2")
+        Set ws = _
+            SourceWB.Worksheets("CLCRED2")
 
         AddIssuersToDictionary _
             ws, _
             dict
 
     End If
+
+    ' --------------------------------------------------------
+    ' Если ничего нет
+    ' --------------------------------------------------------
 
     If dict.Count = 0 Then
 
@@ -954,6 +287,10 @@ Private Sub LoadIssuers()
         Exit Sub
 
     End If
+
+    ' --------------------------------------------------------
+    ' Переносим Dictionary в массив
+    ' --------------------------------------------------------
 
     ReDim Issuers(0 To dict.Count - 1)
 
@@ -973,12 +310,16 @@ Private Sub LoadIssuers()
         "Загружено уникальных эмитентов: " & _
         IssuerCount
 
+    ' --------------------------------------------------------
+    ' Заполняем список
+    ' --------------------------------------------------------
+
     FillSearchList ""
 
 End Sub
 
 ' ============================================================
-' ДОБАВЛЕНИЕ ЭМИТЕНТОВ
+' ДОБАВЛЕНИЕ ЭМИТЕНТОВ В DICTIONARY
 ' ============================================================
 
 Private Sub AddIssuersToDictionary( _
@@ -1005,15 +346,55 @@ Private Sub AddIssuersToDictionary( _
 
     End If
 
-    lastRow = ws.Cells( _
-                    ws.Rows.Count, _
-                    issuerCol).End(xlUp).Row
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            issuerCol).End(xlUp).Row
 
     If lastRow < 2 Then Exit Sub
+
+    ' --------------------------------------------------------
+    ' Читаем сразу диапазон
+    ' --------------------------------------------------------
 
     data = ws.Range( _
                 ws.Cells(2, issuerCol), _
                 ws.Cells(lastRow, issuerCol)).Value2
+
+    ' --------------------------------------------------------
+    ' ВАЖНО:
+    ' Если диапазон состоит из одной ячейки,
+    ' Value2 может вернуть не массив.
+    ' Поэтому обрабатываем оба варианта.
+    ' --------------------------------------------------------
+
+    If lastRow = 2 Then
+
+        If Not IsError(data) Then
+
+            issuer = Trim$(CStr(data))
+
+            If Len(issuer) > 0 Then
+
+                If Not dict.Exists(issuer) Then
+
+                    dict.Add _
+                        issuer, _
+                        issuer
+
+                End If
+
+            End If
+
+        End If
+
+        Exit Sub
+
+    End If
+
+    ' --------------------------------------------------------
+    ' Обычный многорядный диапазон
+    ' --------------------------------------------------------
 
     For r = 1 To UBound(data, 1)
 
@@ -1061,24 +442,27 @@ End Sub
 ' ЗАПОЛНЕНИЕ LISTBOX2
 ' ============================================================
 
-Private Sub FillSearchList(ByVal searchText As String)
+Private Sub FillSearchList( _
+                    ByVal searchText As String)
 
     Dim i As Long
     Dim issuer As String
+
     Dim selectedDict As Object
 
     ' --------------------------------------------------------
-    ' Сохраняем текущие выбранные эмитенты
+    ' Сохраняем текущий множественный выбор
     ' --------------------------------------------------------
 
-    Set selectedDict = GetSelectedIssuers()
+    Set selectedDict = _
+        GetSelectedIssuers()
 
     IsLoadingSearch = True
 
     Me.ListBox2.Clear
 
     ' --------------------------------------------------------
-    ' Заполняем найденными эмитентами
+    ' Заполняем список
     ' --------------------------------------------------------
 
     For i = 0 To IssuerCount - 1
@@ -1106,7 +490,7 @@ Private Sub FillSearchList(ByVal searchText As String)
     Next i
 
     ' --------------------------------------------------------
-    ' Восстанавливаем выбранные элементы
+    ' Восстанавливаем выбор
     ' --------------------------------------------------------
 
     RestoreSelectedIssuers selectedDict
@@ -1158,7 +542,7 @@ Private Function GetSelectedIssuers() As Object
 End Function
 
 ' ============================================================
-' ВОССТАНОВИТЬ ВЫБРАННЫХ ЭМИТЕНТОВ
+' ВОССТАНОВИТЬ ВЫБОР ЭМИТЕНТОВ
 ' ============================================================
 
 Private Sub RestoreSelectedIssuers( _
@@ -1181,6 +565,37 @@ Private Sub RestoreSelectedIssuers( _
         End If
 
     Next i
+
+End Sub
+
+' ============================================================
+' ВАЖНО:
+' ListBox2_Click БОЛЬШЕ НЕ НУЖЕН.
+'
+' НЕ добавляй сюда старый код, который:
+' 1. переносит значение в ComboBox1
+' 2. очищает ListBox2
+'
+' Множественный выбор работает напрямую через Selected(i).
+' ============================================================
+
+Private Sub ListBox2_Click()
+
+    ' Ничего не делаем.
+    '
+    ' Выбор автоматически сохраняется свойством
+    ' ListBox2.Selected(i).
+
+End Sub
+
+' ============================================================
+' DOUBLE CLICK
+' ============================================================
+
+Private Sub ListBox2_DblClick( _
+                    ByVal Cancel As MSForms.ReturnBoolean)
+
+    ' Ничего не делаем.
 
 End Sub
 
@@ -1217,6 +632,7 @@ Private Sub CommandButton1_Click()
     Dim selectedDict As Object
     Dim selectedIssuers As Variant
     Dim issuer As Variant
+
     Dim selectedCount As Long
 
     DebugLog "========================================"
@@ -1239,34 +655,20 @@ Private Sub CommandButton1_Click()
     End If
 
     ' --------------------------------------------------------
-    ' Проверяем кэш
-    ' --------------------------------------------------------
-
-    If Not CachesLoaded Then
-
-        MsgBox _
-            "Данные файла еще не загружены.", _
-            vbExclamation, _
-            "Ошибка"
-
-        Exit Sub
-
-    End If
-
-    ' --------------------------------------------------------
     ' Получаем выбранных эмитентов
     ' --------------------------------------------------------
 
     Set selectedDict = _
         GetSelectedIssuers()
 
-    selectedCount = selectedDict.Count
+    selectedCount = _
+        selectedDict.Count
 
     If selectedCount = 0 Then
 
         MsgBox _
             "Выберите хотя бы одного эмитента " & _
-            "в списке результатов поиска.", _
+            "в списке.", _
             vbExclamation, _
             "Эмитент не выбран"
 
@@ -1303,33 +705,36 @@ Private Sub CommandButton1_Click()
         CStr(Portfolio2Selected())
 
     ' --------------------------------------------------------
-    ' Подготавливаем массив
+    ' Создаём новую коллекцию результатов
     ' --------------------------------------------------------
+
+    Set OutputRows = New Collection
 
     Me.ListBox1.Clear
 
-    OutputRowCount = 0
-
-    OutputCapacity = 0
-
-    Erase OutputData
-
     ' --------------------------------------------------------
-    ' Получаем массив ключей Dictionary
+    ' Получаем выбранных эмитентов
     ' --------------------------------------------------------
 
-    selectedIssuers = selectedDict.Keys
+    selectedIssuers = _
+        selectedDict.Keys
 
     ' --------------------------------------------------------
-    ' Обрабатываем ВСЕ выбранные эмитенты
+    ' ОБРАБАТЫВАЕМ ВСЕХ ЭМИТЕНТОВ
     ' --------------------------------------------------------
 
     For Each issuer In selectedIssuers
 
         DebugLog _
-            "Обрабатываем эмитента: [" & _
-            CStr(issuer) & _
-            "]"
+            "========================================"
+
+        DebugLog _
+            "Обработка эмитента: [" & _
+            CStr(issuer) & "]"
+
+        ' ----------------------------------------------------
+        ' Портфель 1
+        ' ----------------------------------------------------
 
         If Portfolio1Selected() Then
 
@@ -1338,6 +743,10 @@ Private Sub CommandButton1_Click()
                 1
 
         End If
+
+        ' ----------------------------------------------------
+        ' Портфель 2
+        ' ----------------------------------------------------
 
         If Portfolio2Selected() Then
 
@@ -1350,16 +759,16 @@ Private Sub CommandButton1_Click()
     Next issuer
 
     ' --------------------------------------------------------
-    ' Выводим весь массив одним действием
+    ' Формируем ListBox
     ' --------------------------------------------------------
 
     PutOutputToListBox
 
     ' --------------------------------------------------------
-    ' Результат
+    ' Если ничего не найдено
     ' --------------------------------------------------------
 
-    If OutputRowCount = 0 Then
+    If OutputRows.Count = 0 Then
 
         MsgBox _
             "Для выбранных эмитентов и портфелей " & _
@@ -1371,7 +780,7 @@ Private Sub CommandButton1_Click()
 
         DebugLog _
             "Итоговых строк: " & _
-            OutputRowCount
+            OutputRows.Count
 
     End If
 
@@ -1389,15 +798,13 @@ Private Sub BuildPortfolioData( _
                     ByVal issuer As String, _
                     ByVal portfolioNumber As Long)
 
-    Dim rowData(0 To OUTPUT_COLUMNS - 1) As Variant
-
-    Dim clcredRow As Long
-    Dim fplRow As Long
-    Dim hmlRow As Long
-    Dim dllRow As Long
+    Dim rowData() As Variant
 
     Dim clcredSheet As String
+    Dim dllSheet As String
     Dim limitGroup As String
+
+    ReDim rowData(0 To OUTPUT_COLUMNS - 1)
 
     ' --------------------------------------------------------
     ' Настройки портфеля
@@ -1406,11 +813,17 @@ Private Sub BuildPortfolioData( _
     If portfolioNumber = 1 Then
 
         clcredSheet = "CLCRED1"
+
+        dllSheet = "DLL_MML1"
+
         limitGroup = "CCLCRED1"
 
     Else
 
         clcredSheet = "CLCRED2"
+
+        dllSheet = "DLL_MML2"
+
         limitGroup = "CCLCRED2"
 
     End If
@@ -1418,7 +831,7 @@ Private Sub BuildPortfolioData( _
     DebugLog "----------------------------------------"
 
     DebugLog _
-        "ПОРТФЕЛЬ " & _
+        "ФОРМИРОВАНИЕ ПОРТФЕЛЯ " & _
         portfolioNumber
 
     DebugLog _
@@ -1426,7 +839,7 @@ Private Sub BuildPortfolioData( _
         issuer & "]"
 
     ' --------------------------------------------------------
-    ' Очистка строки
+    ' Инициализация строки
     ' --------------------------------------------------------
 
     ClearRowData rowData
@@ -1441,53 +854,19 @@ Private Sub BuildPortfolioData( _
     ' CLCRED
     ' --------------------------------------------------------
 
-    If portfolioNumber = 1 Then
+    If SheetExists(clcredSheet, SourceWB) Then
 
-        clcredRow = _
-            FindCLCREDRow( _
-                CLCRED1Index, _
-                issuer)
-
-        If clcredRow > 0 Then
-
-            FillCLCREDRow _
-                CLCRED1Data, _
-                clcredRow, _
-                CLCRED1IssuerCol, _
-                CLCRED1ZeusCol, _
-                CLCRED1CodeCol, _
-                CLCRED1RatingCol, _
-                CLCRED1LimitCol, _
-                CLCRED1ExposureCol, _
-                CLCRED1ExpirationCol, _
-                CLCRED1CommentCol, _
-                rowData
-
-        End If
+        GetCLCREDData _
+            clcredSheet, _
+            issuer, _
+            rowData
 
     Else
 
-        clcredRow = _
-            FindCLCREDRow( _
-                CLCRED2Index, _
-                issuer)
-
-        If clcredRow > 0 Then
-
-            FillCLCREDRow _
-                CLCRED2Data, _
-                clcredRow, _
-                CLCRED2IssuerCol, _
-                CLCRED2ZeusCol, _
-                CLCRED2CodeCol, _
-                CLCRED2RatingCol, _
-                CLCRED2LimitCol, _
-                CLCRED2ExposureCol, _
-                CLCRED2ExpirationCol, _
-                CLCRED2CommentCol, _
-                rowData
-
-        End If
+        DebugLog _
+            "Лист " & _
+            clcredSheet & _
+            " отсутствует."
 
     End If
 
@@ -1495,37 +874,15 @@ Private Sub BuildPortfolioData( _
     ' FPL
     ' --------------------------------------------------------
 
-    If FPLRows > 0 Then
+    If SheetExists("FPL", SourceWB) Then
 
-        fplRow = _
-            FindStandardRow( _
-                FPLIndex, _
-                issuer, _
-                limitGroup)
-
-        If fplRow > 0 Then
-
-            If FPLLimitCol > 0 Then
-
-                rowData(COL_FPL_LIMIT) = _
-                    SafeArrayValue( _
-                        FPLData, _
-                        fplRow, _
-                        FPLLimitCol)
-
-            End If
-
-            If FPLExposureCol > 0 Then
-
-                rowData(COL_FPL_EXPOSURE) = _
-                    SafeArrayValue( _
-                        FPLData, _
-                        fplRow, _
-                        FPLExposureCol)
-
-            End If
-
-        End If
+        GetLimitExposureData _
+            "FPL", _
+            issuer, _
+            limitGroup, _
+            rowData, _
+            COL_FPL_LIMIT, _
+            COL_FPL_EXPOSURE
 
     End If
 
@@ -1533,37 +890,15 @@ Private Sub BuildPortfolioData( _
     ' HML
     ' --------------------------------------------------------
 
-    If HMLRows > 0 Then
+    If SheetExists("HML", SourceWB) Then
 
-        hmlRow = _
-            FindStandardRow( _
-                HMLIndex, _
-                issuer, _
-                limitGroup)
-
-        If hmlRow > 0 Then
-
-            If HMLLimitCol > 0 Then
-
-                rowData(COL_HML_LIMIT) = _
-                    SafeArrayValue( _
-                        HMLData, _
-                        hmlRow, _
-                        HMLLimitCol)
-
-            End If
-
-            If HMLExposureCol > 0 Then
-
-                rowData(COL_HML_EXPOSURE) = _
-                    SafeArrayValue( _
-                        HMLData, _
-                        hmlRow, _
-                        HMLExposureCol)
-
-            End If
-
-        End If
+        GetLimitExposureData _
+            "HML", _
+            issuer, _
+            limitGroup, _
+            rowData, _
+            COL_HML_LIMIT, _
+            COL_HML_EXPOSURE
 
     End If
 
@@ -1571,77 +906,15 @@ Private Sub BuildPortfolioData( _
     ' DLL_MML
     ' --------------------------------------------------------
 
-    If portfolioNumber = 1 Then
+    If SheetExists(dllSheet, SourceWB) Then
 
-        If DLL1Rows > 0 Then
-
-            dllRow = _
-                FindStandardRow( _
-                    DLL1Index, _
-                    issuer, _
-                    "")
-
-            If dllRow > 0 Then
-
-                If DLL1LimitCol > 0 Then
-
-                    rowData(COL_DLL_LIMIT) = _
-                        SafeArrayValue( _
-                            DLL1Data, _
-                            dllRow, _
-                            DLL1LimitCol)
-
-                End If
-
-                If DLL1ExposureCol > 0 Then
-
-                    rowData(COL_DLL_EXPOSURE) = _
-                        SafeArrayValue( _
-                            DLL1Data, _
-                            dllRow, _
-                            DLL1ExposureCol)
-
-                End If
-
-            End If
-
-        End If
-
-    Else
-
-        If DLL2Rows > 0 Then
-
-            dllRow = _
-                FindStandardRow( _
-                    DLL2Index, _
-                    issuer, _
-                    "")
-
-            If dllRow > 0 Then
-
-                If DLL2LimitCol > 0 Then
-
-                    rowData(COL_DLL_LIMIT) = _
-                        SafeArrayValue( _
-                            DLL2Data, _
-                            dllRow, _
-                            DLL2LimitCol)
-
-                End If
-
-                If DLL2ExposureCol > 0 Then
-
-                    rowData(COL_DLL_EXPOSURE) = _
-                        SafeArrayValue( _
-                            DLL2Data, _
-                            dllRow, _
-                            DLL2ExposureCol)
-
-                End If
-
-            End If
-
-        End If
+        GetLimitExposureData _
+            dllSheet, _
+            issuer, _
+            "", _
+            rowData, _
+            COL_DLL_LIMIT, _
+            COL_DLL_EXPOSURE
 
     End If
 
@@ -1654,394 +927,502 @@ Private Sub BuildPortfolioData( _
 End Sub
 
 ' ============================================================
-' ПОИСК CLCRED
+' ЧТЕНИЕ CLCRED
 ' ============================================================
 
-Private Function FindCLCREDRow( _
-                    ByVal indexDict As Object, _
-                    ByVal issuer As String) As Long
-
-    FindCLCREDRow = 0
-
-    If indexDict Is Nothing Then Exit Function
-
-    If indexDict.Exists(issuer) Then
-
-        FindCLCREDRow = _
-            CLng(indexDict(issuer))
-
-    End If
-
-End Function
-
-' ============================================================
-' ПОИСК FPL / HML / DLL
-' ============================================================
-
-Private Function FindStandardRow( _
-                    ByVal indexDict As Object, _
+Private Function GetCLCREDData( _
+                    ByVal sheetName As String, _
                     ByVal issuer As String, _
-                    ByVal limitGroup As String) As Long
+                    ByRef rowData() As Variant) As Boolean
 
-    Dim key As String
+    Dim ws As Worksheet
 
-    FindStandardRow = 0
+    Dim issuerCol As Long
+    Dim assetCol As Long
+    Dim isinCol As Long
+    Dim tickerCol As Long
 
-    If indexDict Is Nothing Then Exit Function
+    Dim zeusCol As Long
+    Dim codeCol As Long
+    Dim ratingCol As Long
 
-    If Len(limitGroup) > 0 Then
+    Dim limitCol As Long
+    Dim exposureCol As Long
 
-        key = _
-            MakeLimitGroupKey( _
+    Dim expirationCol As Long
+    Dim commentCol As Long
+
+    Dim lastRow As Long
+    Dim r As Long
+
+    GetCLCREDData = False
+
+    Set ws = _
+        SourceWB.Worksheets(sheetName)
+
+    DebugLog "----------------------------------------"
+    DebugLog "ЧТЕНИЕ CLCRED"
+    DebugLog "Лист = " & sheetName
+
+    ' --------------------------------------------------------
+    ' Колонки
+    ' --------------------------------------------------------
+
+    issuerCol = _
+        GetHeaderColumn(ws, "Issuer")
+
+    assetCol = _
+        GetHeaderColumn(ws, "Asset")
+
+    isinCol = _
+        GetHeaderColumn(ws, "ISIN")
+
+    tickerCol = _
+        GetHeaderColumn(ws, "ticker")
+
+    zeusCol = _
+        GetHeaderColumn(ws, "ZeusCode")
+
+    If zeusCol = 0 Then
+
+        zeusCol = _
+            GetHeaderColumn(ws, "Zeus")
+
+    End If
+
+    codeCol = _
+        GetHeaderColumn(ws, "Code")
+
+    If codeCol = 0 Then
+
+        codeCol = _
+            GetHeaderColumn(ws, "IssuerCode")
+
+    End If
+
+    ratingCol = _
+        GetHeaderColumn(ws, "Rating")
+
+    limitCol = _
+        GetHeaderColumn(ws, "Limit")
+
+    exposureCol = _
+        GetHeaderColumn(ws, "Exposure")
+
+    expirationCol = _
+        GetHeaderColumn(ws, "LimitExpiration")
+
+    commentCol = _
+        GetHeaderColumn(ws, "Comment")
+
+    DebugLog "Issuer col = " & issuerCol
+    DebugLog "Asset col = " & assetCol
+    DebugLog "ISIN col = " & isinCol
+    DebugLog "ticker col = " & tickerCol
+    DebugLog "Zeus col = " & zeusCol
+    DebugLog "Code col = " & codeCol
+    DebugLog "Rating col = " & ratingCol
+    DebugLog "Limit col = " & limitCol
+    DebugLog "Exposure col = " & exposureCol
+    DebugLog "LimitExpiration col = " & expirationCol
+    DebugLog "Comment col = " & commentCol
+
+    ' --------------------------------------------------------
+    ' Issuer обязателен
+    ' --------------------------------------------------------
+
+    If issuerCol = 0 Then
+
+        DebugLog _
+            "ОШИБКА: Issuer не найден."
+
+        Exit Function
+
+    End If
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            issuerCol).End(xlUp).Row
+
+    DebugLog _
+        "LastRow = " & lastRow
+
+    ' --------------------------------------------------------
+    ' Ищем агрегатную строку
+    ' --------------------------------------------------------
+
+    For r = 2 To lastRow
+
+        If StrComp( _
+                Trim$( _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        issuerCol)), _
                 issuer, _
-                limitGroup)
+                vbTextCompare) = 0 Then
 
-    Else
+            If IsAggregateRow( _
+                    ws, _
+                    r, _
+                    assetCol, _
+                    isinCol, _
+                    tickerCol) Then
 
-        key = _
-            MakeIssuerKey(issuer)
+                DebugLog _
+                    "АГРЕГИРОВАННАЯ СТРОКА НАЙДЕНА: " & _
+                    r
 
-    End If
+                ' ------------------------------------------------
+                ' Базовые данные
+                ' ------------------------------------------------
 
-    If indexDict.Exists(key) Then
+                rowData(COL_ISSUER) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        issuerCol)
 
-        FindStandardRow = _
-            CLng(indexDict(key))
+                rowData(COL_ZEUS) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        zeusCol)
 
-    End If
+                rowData(COL_CODE) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        codeCol)
+
+                rowData(COL_RATING) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        ratingCol)
+
+                ' ------------------------------------------------
+                ' CLCRED Limit / Exposure
+                ' ------------------------------------------------
+
+                rowData(COL_CLCRED_LIMIT) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        limitCol)
+
+                rowData(COL_CLCRED_EXPOSURE) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        exposureCol)
+
+                ' ------------------------------------------------
+                ' LimitExpiration
+                ' ------------------------------------------------
+
+                rowData(COL_EXPIRATION) = _
+                    ReadExpiration( _
+                        ws, _
+                        r, _
+                        expirationCol)
+
+                ' ------------------------------------------------
+                ' Comment
+                ' ------------------------------------------------
+
+                rowData(COL_COMMENT) = _
+                    ReadComment( _
+                        ws, _
+                        r, _
+                        commentCol)
+
+                GetCLCREDData = True
+
+                Exit Function
+
+            End If
+
+        End If
+
+    Next r
+
+    DebugLog _
+        "Агрегированная строка CLCRED НЕ найдена."
 
 End Function
 
 ' ============================================================
-' ЗАПОЛНЕНИЕ CLCRED СТРОКИ
+' ЧТЕНИЕ FPL / HML / DLL_MML
 ' ============================================================
 
-Private Sub FillCLCREDRow( _
-                    ByRef data As Variant, _
-                    ByVal rowNum As Long, _
-                    ByVal issuerCol As Long, _
-                    ByVal zeusCol As Long, _
-                    ByVal codeCol As Long, _
-                    ByVal ratingCol As Long, _
-                    ByVal limitCol As Long, _
-                    ByVal exposureCol As Long, _
-                    ByVal expirationCol As Long, _
-                    ByVal commentCol As Long, _
-                    ByRef rowData() As Variant)
+Private Sub GetLimitExposureData( _
+                    ByVal sheetName As String, _
+                    ByVal issuer As String, _
+                    ByVal requiredLimitGroup As String, _
+                    ByRef rowData() As Variant, _
+                    ByVal resultLimitIndex As Long, _
+                    ByVal resultExposureIndex As Long)
 
-    If issuerCol > 0 Then
+    Dim ws As Worksheet
 
-        rowData(COL_ISSUER) = _
-            SafeArrayValue( _
-                data, _
-                rowNum, _
-                issuerCol)
+    Dim issuerCol As Long
+    Dim limitGroupCol As Long
 
-    End If
+    Dim assetCol As Long
+    Dim isinCol As Long
+    Dim tickerCol As Long
 
-    If zeusCol > 0 Then
+    Dim limitCol As Long
+    Dim exposureCol As Long
 
-        rowData(COL_ZEUS) = _
-            SafeArrayValue( _
-                data, _
-                rowNum, _
-                zeusCol)
-
-    End If
-
-    If codeCol > 0 Then
-
-        rowData(COL_CODE) = _
-            SafeArrayValue( _
-                data, _
-                rowNum, _
-                codeCol)
-
-    End If
-
-    If ratingCol > 0 Then
-
-        rowData(COL_RATING) = _
-            SafeArrayValue( _
-                data, _
-                rowNum, _
-                ratingCol)
-
-    End If
-
-    If limitCol > 0 Then
-
-        rowData(COL_CLCRED_LIMIT) = _
-            SafeArrayValue( _
-                data, _
-                rowNum, _
-                limitCol)
-
-    End If
-
-    If exposureCol > 0 Then
-
-        rowData(COL_CLCRED_EXPOSURE) = _
-            SafeArrayValue( _
-                data, _
-                rowNum, _
-                exposureCol)
-
-    End If
-
-    If expirationCol > 0 Then
-
-        rowData(COL_EXPIRATION) = _
-            FormatExpirationValue( _
-                data, _
-                rowNum, _
-                expirationCol)
-
-    End If
-
-    If commentCol > 0 Then
-
-        rowData(COL_COMMENT) = _
-            SafeArrayValue( _
-                data, _
-                rowNum, _
-                commentCol)
-
-    End If
-
-End Sub
-
-' ============================================================
-' ДОБАВЛЕНИЕ СТРОКИ В МАССИВ
-' ============================================================
-
-Private Sub AddOutputRow( _
-                    ByRef rowData() As Variant)
-
-    Dim c As Long
-
-    ' --------------------------------------------------------
-    ' Увеличиваем вместимость только при необходимости
-    ' --------------------------------------------------------
-
-    If OutputCapacity = 0 Then
-
-        OutputCapacity = _
-            OUTPUT_CAPACITY_STEP
-
-        ReDim OutputData( _
-            0 To OutputCapacity - 1, _
-            0 To OUTPUT_COLUMNS - 1)
-
-    ElseIf OutputRowCount >= OutputCapacity Then
-
-        OutputCapacity = _
-            OutputCapacity + _
-            OUTPUT_CAPACITY_STEP
-
-        ReDim Preserve OutputData( _
-            0 To OutputCapacity - 1, _
-            0 To OUTPUT_COLUMNS - 1)
-
-    End If
-
-    ' --------------------------------------------------------
-    ' Копируем строку
-    ' --------------------------------------------------------
-
-    For c = 0 To OUTPUT_COLUMNS - 1
-
-        OutputData( _
-            OutputRowCount, _
-            c) = rowData(c)
-
-    Next c
-
-    OutputRowCount = _
-        OutputRowCount + 1
-
-End Sub
-
-' ============================================================
-' ВЫВОД В LISTBOX1
-' ============================================================
-
-Private Sub PutOutputToListBox()
-
-    Dim listData() As Variant
+    Dim lastRow As Long
     Dim r As Long
-    Dim c As Long
 
-    DebugLog "========================================"
-    DebugLog "НАЧАЛО ЗАПОЛНЕНИЯ LISTBOX1"
-    DebugLog "========================================"
+    Set ws = _
+        SourceWB.Worksheets(sheetName)
 
-    Me.ListBox1.Clear
+    DebugLog "----------------------------------------"
+    DebugLog _
+        "ЧТЕНИЕ " & sheetName
 
-    Me.ListBox1.ColumnCount = _
-        OUTPUT_COLUMNS
+    ' --------------------------------------------------------
+    ' Колонки
+    ' --------------------------------------------------------
 
-    If OutputRowCount = 0 Then
+    issuerCol = _
+        GetHeaderColumn(ws, "Issuer")
 
-        DebugLog "Нет строк для вывода."
+    limitGroupCol = _
+        GetHeaderColumn(ws, "LimitGroup")
+
+    assetCol = _
+        GetHeaderColumn(ws, "Asset")
+
+    isinCol = _
+        GetHeaderColumn(ws, "ISIN")
+
+    tickerCol = _
+        GetHeaderColumn(ws, "ticker")
+
+    limitCol = _
+        GetHeaderColumn(ws, "Limit")
+
+    exposureCol = _
+        GetHeaderColumn(ws, "Exposure")
+
+    DebugLog "Issuer col = " & issuerCol
+    DebugLog "LimitGroup col = " & limitGroupCol
+    DebugLog "Asset col = " & assetCol
+    DebugLog "ISIN col = " & isinCol
+    DebugLog "ticker col = " & tickerCol
+    DebugLog "Limit col = " & limitCol
+    DebugLog "Exposure col = " & exposureCol
+
+    ' --------------------------------------------------------
+    ' Проверки
+    ' --------------------------------------------------------
+
+    If issuerCol = 0 Then
+
+        DebugLog _
+            "Issuer отсутствует на листе " & _
+            sheetName
 
         Exit Sub
 
     End If
 
-    ReDim listData( _
-        0 To OutputRowCount - 1, _
-        0 To OUTPUT_COLUMNS - 1)
+    ' FPL и HML требуют LimitGroup
+    If Len(requiredLimitGroup) > 0 Then
 
-    For r = 0 To OutputRowCount - 1
+        If limitGroupCol = 0 Then
 
-        For c = 0 To OUTPUT_COLUMNS - 1
+            DebugLog _
+                "ОШИБКА: на листе " & _
+                sheetName & _
+                " отсутствует LimitGroup."
 
-            listData(r, c) = _
-                SafeListValue( _
-                    OutputData(r, c))
+            Exit Sub
 
-        Next c
+        End If
+
+    End If
+
+    If limitCol = 0 And exposureCol = 0 Then
+
+        DebugLog _
+            "На листе " & _
+            sheetName & _
+            " отсутствуют Limit и Exposure."
+
+        Exit Sub
+
+    End If
+
+    ' --------------------------------------------------------
+    ' Последняя строка
+    ' --------------------------------------------------------
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            issuerCol).End(xlUp).Row
+
+    ' --------------------------------------------------------
+    ' Ищем строку
+    ' --------------------------------------------------------
+
+    For r = 2 To lastRow
+
+        ' ----------------------------------------------------
+        ' Issuer
+        ' ----------------------------------------------------
+
+        If StrComp( _
+                Trim$( _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        issuerCol)), _
+                issuer, _
+                vbTextCompare) = 0 Then
+
+            ' ------------------------------------------------
+            ' LimitGroup
+            ' ------------------------------------------------
+
+            If Len(requiredLimitGroup) > 0 Then
+
+                If StrComp( _
+                        Trim$( _
+                            GetCellValue( _
+                                ws, _
+                                r, _
+                                limitGroupCol)), _
+                        requiredLimitGroup, _
+                        vbTextCompare) <> 0 Then
+
+                    GoTo NextRow
+
+                End If
+
+            End If
+
+            ' ------------------------------------------------
+            ' Проверяем агрегатную строку
+            ' ------------------------------------------------
+
+            If IsAggregateRow( _
+                    ws, _
+                    r, _
+                    assetCol, _
+                    isinCol, _
+                    tickerCol) Then
+
+                DebugLog _
+                    "Агрегированная строка найдена: " & _
+                    r
+
+                ' ------------------------------------------------
+                ' Limit
+                ' ------------------------------------------------
+
+                If limitCol > 0 Then
+
+                    rowData(resultLimitIndex) = _
+                        GetCellValue( _
+                            ws, _
+                            r, _
+                            limitCol)
+
+                End If
+
+                ' ------------------------------------------------
+                ' Exposure
+                ' ------------------------------------------------
+
+                If exposureCol > 0 Then
+
+                    rowData(resultExposureIndex) = _
+                        GetCellValue( _
+                            ws, _
+                            r, _
+                            exposureCol)
+
+                End If
+
+                Exit Sub
+
+            End If
+
+        End If
+
+NextRow:
 
     Next r
 
-    On Error GoTo ListBoxError
-
-    Me.ListBox1.List = listData
-
     DebugLog _
-        "ListBox1 успешно заполнен."
-
-    DebugLog _
-        "Rows = " & _
-        OutputRowCount
-
-    DebugLog _
-        "Columns = " & _
-        OUTPUT_COLUMNS
-
-    Exit Sub
-
-ListBoxError:
-
-    DebugLog "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-    DebugLog "ОШИБКА ЗАПОЛНЕНИЯ LISTBOX1"
-    DebugLog "Err.Number = " & Err.Number
-    DebugLog "Err.Description = " & Err.Description
-    DebugLog "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-
-    Err.Clear
+        "Агрегированные данные " & _
+        sheetName & _
+        " не найдены."
 
 End Sub
 
 ' ============================================================
-' АГРЕГАТНАЯ СТРОКА В МАССИВЕ
+' ОПРЕДЕЛЕНИЕ АГРЕГАТНОЙ СТРОКИ
 ' ============================================================
 
-Private Function IsAggregateArrayRow( _
-                    ByRef data As Variant, _
+Private Function IsAggregateRow( _
+                    ByVal ws As Worksheet, _
                     ByVal rowNum As Long, _
                     ByVal assetCol As Long, _
                     ByVal isinCol As Long, _
                     ByVal tickerCol As Long) As Boolean
 
-    IsAggregateArrayRow = False
+    IsAggregateRow = False
 
-    If Not IsEmptyArrayValue( _
-                data, _
+    ' Asset
+    If Not IsEmptyValue( _
+                ws, _
                 rowNum, _
-                assetCol) Then Exit Function
+                assetCol) Then
 
-    If Not IsEmptyArrayValue( _
-                data, _
-                rowNum, _
-                isinCol) Then Exit Function
-
-    If Not IsEmptyArrayValue( _
-                data, _
-                rowNum, _
-                tickerCol) Then Exit Function
-
-    IsAggregateArrayRow = True
-
-End Function
-
-' ============================================================
-' ПРОВЕРКА ПУСТОГО ЗНАЧЕНИЯ В МАССИВЕ
-' ============================================================
-
-Private Function IsEmptyArrayValue( _
-                    ByRef data As Variant, _
-                    ByVal rowNum As Long, _
-                    ByVal colNum As Long) As Boolean
-
-    Dim value As Variant
-
-    IsEmptyArrayValue = True
-
-    If colNum = 0 Then Exit Function
-
-    On Error GoTo ExitFunction
-
-    value = data(rowNum, colNum)
-
-    If IsError(value) Then Exit Function
-
-    If IsEmpty(value) Then Exit Function
-
-    If IsNull(value) Then Exit Function
-
-    If Len(Trim$(CStr(value))) > 0 Then
-
-        IsEmptyArrayValue = False
+        Exit Function
 
     End If
 
-ExitFunction:
+    ' ISIN
+    If Not IsEmptyValue( _
+                ws, _
+                rowNum, _
+                isinCol) Then
+
+        Exit Function
+
+    End If
+
+    ' ticker
+    If Not IsEmptyValue( _
+                ws, _
+                rowNum, _
+                tickerCol) Then
+
+        Exit Function
+
+    End If
+
+    IsAggregateRow = True
 
 End Function
 
 ' ============================================================
-' БЕЗОПАСНОЕ ЧТЕНИЕ МАССИВА
+' ЧТЕНИЕ LimitExpiration
 ' ============================================================
 
-Private Function SafeArrayValue( _
-                    ByRef data As Variant, _
-                    ByVal rowNum As Long, _
-                    ByVal colNum As Long) As String
-
-    Dim value As Variant
-
-    SafeArrayValue = ""
-
-    If colNum = 0 Then Exit Function
-
-    On Error GoTo SafeExit
-
-    value = data(rowNum, colNum)
-
-    If IsError(value) Then Exit Function
-
-    If IsEmpty(value) Then Exit Function
-
-    If IsNull(value) Then Exit Function
-
-    SafeArrayValue = CStr(value)
-
-    Exit Function
-
-SafeExit:
-
-    SafeArrayValue = ""
-
-End Function
-
-' ============================================================
-' ФОРМАТИРОВАНИЕ ДАТЫ
-' ============================================================
-
-Private Function FormatExpirationValue( _
-                    ByRef data As Variant, _
+Private Function ReadExpiration( _
+                    ByVal ws As Worksheet, _
                     ByVal rowNum As Long, _
                     ByVal colNum As Long) As String
 
@@ -2049,13 +1430,14 @@ Private Function FormatExpirationValue( _
     Dim textValue As String
     Dim dt As Date
 
-    FormatExpirationValue = ""
+    ReadExpiration = ""
 
     If colNum = 0 Then Exit Function
 
     On Error GoTo SafeExit
 
-    value = data(rowNum, colNum)
+    value = _
+        ws.Cells(rowNum, colNum).Value
 
     If IsError(value) Then Exit Function
 
@@ -2071,12 +1453,12 @@ Private Function FormatExpirationValue( _
 
         dt = CDate(value)
 
-        FormatExpirationValue = _
+        ReadExpiration = _
             Format$(dt, "dd/mm/yyyy")
 
     Else
 
-        FormatExpirationValue = _
+        ReadExpiration = _
             textValue
 
     End If
@@ -2085,9 +1467,173 @@ Private Function FormatExpirationValue( _
 
 SafeExit:
 
-    FormatExpirationValue = ""
+    ReadExpiration = ""
 
 End Function
+
+' ============================================================
+' ЧТЕНИЕ COMMENT
+' ============================================================
+
+Private Function ReadComment( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal colNum As Long) As String
+
+    Dim value As Variant
+
+    ReadComment = ""
+
+    If colNum = 0 Then Exit Function
+
+    On Error GoTo SafeExit
+
+    value = _
+        ws.Cells(rowNum, colNum).Value
+
+    If IsError(value) Then Exit Function
+
+    If IsEmpty(value) Then Exit Function
+
+    If IsNull(value) Then Exit Function
+
+    ReadComment = _
+        CStr(value)
+
+    Exit Function
+
+SafeExit:
+
+    ReadComment = ""
+
+End Function
+
+' ============================================================
+' ДОБАВЛЕНИЕ СТРОКИ В COLLECTION
+' ============================================================
+
+Private Sub AddOutputRow( _
+                    ByRef rowData() As Variant)
+
+    Dim newRow() As Variant
+    Dim c As Long
+
+    ReDim newRow(0 To OUTPUT_COLUMNS - 1)
+
+    For c = 0 To OUTPUT_COLUMNS - 1
+
+        newRow(c) = rowData(c)
+
+    Next c
+
+    If OutputRows Is Nothing Then
+
+        Set OutputRows = New Collection
+
+    End If
+
+    OutputRows.Add newRow
+
+End Sub
+
+' ============================================================
+' ПЕРЕДАЧА РЕЗУЛЬТАТА В LISTBOX
+' ============================================================
+
+Private Sub PutOutputToListBox()
+
+    Dim listData() As Variant
+    Dim rowData As Variant
+
+    Dim r As Long
+    Dim c As Long
+
+    DebugLog "========================================"
+    DebugLog "ЗАПОЛНЕНИЕ LISTBOX1"
+    DebugLog "========================================"
+
+    Me.ListBox1.Clear
+
+    Me.ListBox1.ColumnCount = _
+        OUTPUT_COLUMNS
+
+    If OutputRows Is Nothing Then Exit Sub
+
+    If OutputRows.Count = 0 Then
+
+        DebugLog "Нет строк для вывода."
+
+        Exit Sub
+
+    End If
+
+    ' --------------------------------------------------------
+    ' Создаём финальный двумерный массив
+    ' --------------------------------------------------------
+
+    ReDim listData( _
+        0 To OutputRows.Count - 1, _
+        0 To OUTPUT_COLUMNS - 1)
+
+    ' --------------------------------------------------------
+    ' Заполняем массив
+    ' --------------------------------------------------------
+
+    For r = 1 To OutputRows.Count
+
+        rowData = _
+            OutputRows(r)
+
+        For c = 0 To OUTPUT_COLUMNS - 1
+
+            listData( _
+                r - 1, _
+                c) = _
+                SafeListValue(rowData(c))
+
+        Next c
+
+    Next r
+
+    ' --------------------------------------------------------
+    ' Одним присваиванием в ListBox
+    ' --------------------------------------------------------
+
+    On Error GoTo ListBoxError
+
+    Me.ListBox1.List = listData
+
+    DebugLog _
+        "ListBox1 успешно заполнен."
+
+    DebugLog _
+        "Rows = " & _
+        OutputRows.Count
+
+    DebugLog _
+        "Columns = " & _
+        OUTPUT_COLUMNS
+
+    Exit Sub
+
+ListBoxError:
+
+    DebugLog "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+    DebugLog "ОШИБКА ЗАПОЛНЕНИЯ LISTBOX1"
+    DebugLog "Err.Number = " & Err.Number
+    DebugLog "Err.Description = " & Err.Description
+    DebugLog "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+
+    MsgBox _
+        "Ошибка при заполнении результата:" & _
+        vbCrLf & _
+        Err.Number & _
+        " - " & _
+        Err.Description, _
+        vbCritical, _
+        "Ошибка"
+
+End Sub
 
 ' ============================================================
 ' БЕЗОПАСНОЕ ЗНАЧЕНИЕ ДЛЯ LISTBOX
@@ -2117,29 +1663,81 @@ SafeExit:
 End Function
 
 ' ============================================================
-' СОЗДАНИЕ КЛЮЧА ISSUER
+' ПРОВЕРКА ПУСТОГО ЗНАЧЕНИЯ
 ' ============================================================
 
-Private Function MakeIssuerKey( _
-                    ByVal issuer As String) As String
+Private Function IsEmptyValue( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal colNum As Long) As Boolean
 
-    MakeIssuerKey = _
-        UCase$(Trim$(issuer))
+    Dim value As Variant
+
+    IsEmptyValue = True
+
+    ' Если колонки нет,
+    ' считаем значение пустым
+    If colNum = 0 Then Exit Function
+
+    On Error GoTo ExitFunction
+
+    value = _
+        ws.Cells( _
+            rowNum, _
+            colNum).Value
+
+    If IsError(value) Then Exit Function
+
+    If IsEmpty(value) Then Exit Function
+
+    If IsNull(value) Then Exit Function
+
+    If Len(Trim$(CStr(value))) > 0 Then
+
+        IsEmptyValue = False
+
+    End If
+
+ExitFunction:
 
 End Function
 
 ' ============================================================
-' СОЗДАНИЕ КЛЮЧА ISSUER + LIMITGROUP
+' БЕЗОПАСНОЕ ЧТЕНИЕ ЯЧЕЙКИ
 ' ============================================================
 
-Private Function MakeLimitGroupKey( _
-                    ByVal issuer As String, _
-                    ByVal limitGroup As String) As String
+Private Function GetCellValue( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal colNum As Long) As String
 
-    MakeLimitGroupKey = _
-        UCase$(Trim$(issuer)) & _
-        ChrW$(30) & _
-        UCase$(Trim$(limitGroup))
+    Dim value As Variant
+
+    GetCellValue = ""
+
+    If colNum = 0 Then Exit Function
+
+    On Error GoTo SafeExit
+
+    value = _
+        ws.Cells( _
+            rowNum, _
+            colNum).Value
+
+    If IsError(value) Then Exit Function
+
+    If IsEmpty(value) Then Exit Function
+
+    If IsNull(value) Then Exit Function
+
+    GetCellValue = _
+        CStr(value)
+
+    Exit Function
+
+SafeExit:
+
+    GetCellValue = ""
 
 End Function
 
@@ -2223,7 +1821,7 @@ Private Function SheetExists( _
 End Function
 
 ' ============================================================
-' ОЧИСТКА СТРОКИ РЕЗУЛЬТАТА
+' ОЧИСТКА СТРОКИ
 ' ============================================================
 
 Private Sub ClearRowData( _
@@ -2240,80 +1838,11 @@ Private Sub ClearRowData( _
 End Sub
 
 ' ============================================================
-' ОЧИСТКА ВСЕХ КЭШЕЙ
-' ============================================================
-
-Private Sub ClearAllCaches()
-
-    CachesLoaded = False
-
-    ' --------------------------------------------------------
-    ' CLCRED1
-    ' --------------------------------------------------------
-
-    Erase CLCRED1Data
-
-    CLCRED1Rows = 0
-
-    Set CLCRED1Index = Nothing
-
-    ' --------------------------------------------------------
-    ' CLCRED2
-    ' --------------------------------------------------------
-
-    Erase CLCRED2Data
-
-    CLCRED2Rows = 0
-
-    Set CLCRED2Index = Nothing
-
-    ' --------------------------------------------------------
-    ' FPL
-    ' --------------------------------------------------------
-
-    Erase FPLData
-
-    FPLRows = 0
-
-    Set FPLIndex = Nothing
-
-    ' --------------------------------------------------------
-    ' HML
-    ' --------------------------------------------------------
-
-    Erase HMLData
-
-    HMLRows = 0
-
-    Set HMLIndex = Nothing
-
-    ' --------------------------------------------------------
-    ' DLL1
-    ' --------------------------------------------------------
-
-    Erase DLL1Data
-
-    DLL1Rows = 0
-
-    Set DLL1Index = Nothing
-
-    ' --------------------------------------------------------
-    ' DLL2
-    ' --------------------------------------------------------
-
-    Erase DLL2Data
-
-    DLL2Rows = 0
-
-    Set DLL2Index = Nothing
-
-End Sub
-
-' ============================================================
 ' ОТЛАДКА
 ' ============================================================
 
-Private Sub DebugLog(ByVal message As String)
+Private Sub DebugLog( _
+                    ByVal message As String)
 
     Debug.Print _
         Format$(Now, "hh:nn:ss") & _
@@ -2334,7 +1863,7 @@ Private Sub UserForm_Terminate()
         "Закрытие UserForm."
 
     ' --------------------------------------------------------
-    ' Закрываем исходный файл
+    ' Закрываем исходный workbook
     ' --------------------------------------------------------
 
     If Not SourceWB Is Nothing Then
@@ -2351,7 +1880,7 @@ Private Sub UserForm_Terminate()
     Set SourceWB = Nothing
 
     ' --------------------------------------------------------
-    ' Очищаем эмитентов
+    ' Очищаем список эмитентов
     ' --------------------------------------------------------
 
     IssuerCount = 0
@@ -2362,17 +1891,7 @@ Private Sub UserForm_Terminate()
     ' Очищаем результаты
     ' --------------------------------------------------------
 
-    OutputRowCount = 0
-
-    OutputCapacity = 0
-
-    Erase OutputData
-
-    ' --------------------------------------------------------
-    ' Очищаем кэши
-    ' --------------------------------------------------------
-
-    ClearAllCaches
+    Set OutputRows = Nothing
 
     On Error GoTo 0
 
