@@ -75,6 +75,14 @@ End Sub
 '==========================================================
 Private Sub CommandButton2_Click()
     Dim filePath As Variant
+    Dim initialFolder As String
+    initialFolder = "C:\Data\"
+    If Dir(initialFolder, vbDirectory) = "" Then
+        MsgBox "Указанная папка не существует:" & vbCrLf & initialFolder, vbExclamation, "Папка не найдена"
+        Exit Sub
+    End If
+    ChDrive Left(initialFolder, 1)
+    ChDir initialFolder
     filePath = Application.GetOpenFilename(FileFilter:="Excel files (*.xlsx;*.xlsm;*.xls),*.xlsx;*.xlsm;*.xls", Title:="Выберите файл с данными")
     If filePath = False Then
         DebugLog "Выбор файла отменен."
