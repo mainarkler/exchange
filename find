@@ -948,7 +948,6 @@ End Sub
 '==========================================================
 ' ЗАПИСЬ LISTBOX1 В SHEET1
 '==========================================================
-```vba
 Private Sub CommandButton3_Click()
     Dim ws As Worksheet
     Dim r As Long
