@@ -1,53 +1,2929 @@
-Private Sub ApplyPortfolioToSelectedIssuers(ByVal portfolioNumber As Long)
+Option Explicit
 
-    Dim i As Long
-    Dim issuer As String
-    Dim settings As Variant
+'==========================================================
+' НАСТРОЙКИ РЕЗУЛЬТАТА
+'==========================================================
 
-    If SelectedForPortfolio Is Nothing Then
-        Set SelectedForPortfolio = CreateObject("Scripting.Dictionary")
-        SelectedForPortfolio.CompareMode = vbTextCompare
+Private Const OUTPUT_COLUMNS As Long = 15
+
+Private Const COL_ISSUER As Long = 0
+Private Const COL_ZEUS As Long = 1
+Private Const COL_CODE As Long = 2
+Private Const COL_RATING As Long = 3
+Private Const COL_PORTFOLIO As Long = 4
+Private Const COL_CLCRED_LIMIT As Long = 5
+Private Const COL_CLCRED_EXPOSURE As Long = 6
+Private Const COL_FPL_LIMIT As Long = 7
+Private Const COL_FPL_EXPOSURE As Long = 8
+Private Const COL_HML_LIMIT As Long = 9
+Private Const COL_HML_EXPOSURE As Long = 10
+Private Const COL_DLL_LIMIT As Long = 11
+Private Const COL_DLL_EXPOSURE As Long = 12
+Private Const COL_EXPIRATION As Long = 13
+Private Const COL_COMMENT As Long = 14
+
+
+'==========================================================
+' ОСНОВНЫЕ ПЕРЕМЕННЫЕ
+'==========================================================
+
+Private SourceWB As Workbook
+
+' Все найденные уникальные эмитенты
+Private Issuers() As String
+Private IssuerCount As Long
+
+' Постоянный список выбранных эмитентов.
+'
+' Ключ:
+'   Issuer
+'
+' Значение:
+'   True
+'
+' ВАЖНО:
+' Этот Dictionary не зависит от текущего текста поиска.
+Private SelectedIssuers As Object
+
+' Настройки портфелей для каждого эмитента.
+'
+' PortfolioSettings(Issuer) = Array(P1, P2)
+'
+' Например:
+'
+' PortfolioSettings("Банк ВТБ")(0) = True
+' PortfolioSettings("Банк ВТБ")(1) = False
+'
+Private PortfolioSettings As Object
+
+' Эмитент, который был выбран последним
+Private ActiveIssuer As String
+
+' Защита от срабатывания событий
+' во время программного изменения ListBox
+Private IsLoadingSearch As Boolean
+Private IsLoadingPortfolio As Boolean
+
+' Итоговые строки
+Private OutputRows As Collection
+
+
+'==========================================================
+' INITIALIZE
+'==========================================================
+
+Private Sub UserForm_Initialize()
+
+    '--------------------------------------
+    ' ComboBox поиска
+    '--------------------------------------
+
+    With Me.ComboBox1
+
+        .Clear
+
+        ' Разрешаем свободный ввод
+        .Style = fmStyleDropDownCombo
+
+        ' Не использовать автоматическое
+        ' сопоставление VBA
+        .MatchEntry = fmMatchEntryNone
+
+    End With
+
+
+    '--------------------------------------
+    ' ListBox2
+    ' Результаты поиска эмитентов
+    '--------------------------------------
+
+    With Me.ListBox2
+
+        .Clear
+
+        .ColumnCount = 1
+        .ColumnHeads = False
+
+        .ColumnWidths = "250 pt"
+
+        ' Можно выбирать несколько
+        .MultiSelect = fmMultiSelectMulti
+
+    End With
+
+
+    '--------------------------------------
+    ' ListBox3
+    '
+    ' Выбранные эмитенты + портфели
+    '--------------------------------------
+
+    With Me.ListBox3
+
+        .Clear
+
+        .ColumnCount = 2
+        .ColumnHeads = False
+
+        .ColumnWidths = _
+            "220 pt;" & _
+            "160 pt"
+
+        ' Ctrl + Click
+        ' Shift + Click
+        .MultiSelect = fmMultiSelectExtended
+
+    End With
+
+
+    '--------------------------------------
+    ' ListBox1
+    ' Итоговый результат
+    '--------------------------------------
+
+    With Me.ListBox1
+
+        .Clear
+
+        .ColumnCount = OUTPUT_COLUMNS
+        .ColumnHeads = False
+
+        .ColumnWidths = _
+            "180 pt;" & _
+            "80 pt;" & _
+            "80 pt;" & _
+            "60 pt;" & _
+            "90 pt;" & _
+            "90 pt;" & _
+            "90 pt;" & _
+            "90 pt;" & _
+            "90 pt;" & _
+            "90 pt;" & _
+            "90 pt;" & _
+            "100 pt;" & _
+            "100 pt;" & _
+            "100 pt;" & _
+            "250 pt"
+
+    End With
+
+
+    '--------------------------------------
+    ' Dictionary выбранных эмитентов
+    '--------------------------------------
+
+    Set SelectedIssuers = _
+        CreateObject("Scripting.Dictionary")
+
+    SelectedIssuers.CompareMode = vbTextCompare
+
+
+    '--------------------------------------
+    ' Dictionary настроек портфелей
+    '--------------------------------------
+
+    Set PortfolioSettings = _
+        CreateObject("Scripting.Dictionary")
+
+    PortfolioSettings.CompareMode = vbTextCompare
+
+
+    '--------------------------------------
+    ' Результаты
+    '--------------------------------------
+
+    Set OutputRows = New Collection
+
+
+    ActiveIssuer = ""
+
+
+    DebugLog "========================================"
+    DebugLog "USERFORM INITIALIZED"
+    DebugLog "========================================"
+
+End Sub
+
+
+'==========================================================
+' ВЫБОР ФАЙЛА
+'==========================================================
+
+Private Sub CommandButton2_Click()
+
+    Dim filePath As Variant
+
+
+    filePath = Application.GetOpenFilename( _
+        FileFilter:="Excel files (*.xlsx;*.xlsm;*.xls),*.xlsx;*.xlsm;*.xls", _
+        Title:="Выберите файл с данными")
+
+
+    If filePath = False Then
+
+        DebugLog "Выбор файла отменен."
+
+        Exit Sub
+
     End If
 
-    ' Обходим только выделенные строки ListBox3
-    For i = 0 To Me.ListBox3.ListCount - 1
 
-        If Me.ListBox3.Selected(i) Then
+    On Error GoTo ErrorHandler
 
-            issuer = CStr(Me.ListBox3.List(i, 0))
 
-            ' Получаем существующие настройки
-            If PortfolioSettings.Exists(issuer) Then
+    Application.ScreenUpdating = False
 
-                settings = PortfolioSettings(issuer)
 
-            Else
+    '--------------------------------------
+    ' Закрываем предыдущий файл
+    '--------------------------------------
 
-                settings = Array(False, False)
+    If Not SourceWB Is Nothing Then
+
+        DebugLog _
+            "Закрываем предыдущий файл: " & _
+            SourceWB.Name
+
+
+        If SourceWB.Name <> ThisWorkbook.Name Then
+
+            SourceWB.Close _
+                SaveChanges:=False
+
+        End If
+
+    End If
+
+
+    Set SourceWB = Nothing
+
+
+    '--------------------------------------
+    ' Открываем новый файл
+    '--------------------------------------
+
+    DebugLog _
+        "Открываем файл: " & _
+        CStr(filePath)
+
+
+    Set SourceWB = Workbooks.Open( _
+        Filename:=CStr(filePath), _
+        ReadOnly:=True)
+
+
+    '--------------------------------------
+    ' Скрываем окно исходного файла
+    '--------------------------------------
+
+    If SourceWB.Windows.Count > 0 Then
+
+        SourceWB.Windows(1).Visible = False
+
+    End If
+
+
+    '--------------------------------------
+    ' Загружаем эмитентов
+    '--------------------------------------
+
+    LoadIssuers
+
+
+    '--------------------------------------
+    ' Сбрасываем предыдущий выбор
+    '--------------------------------------
+
+    SelectedIssuers.RemoveAll
+    PortfolioSettings.RemoveAll
+
+    ActiveIssuer = ""
+
+
+    Me.ListBox3.Clear
+    Me.ListBox1.Clear
+
+    Me.Портфель_1.Value = False
+    Me.Портфель_2.Value = False
+
+
+    Application.ScreenUpdating = True
+
+
+    MsgBox _
+        "Файл успешно загружен." & _
+        vbCrLf & vbCrLf & _
+        "Уникальных эмитентов: " & _
+        IssuerCount, _
+        vbInformation, _
+        "Готово"
+
+
+    Exit Sub
+
+
+ErrorHandler:
+
+    Application.ScreenUpdating = True
+
+
+    DebugLog "========================================"
+    DebugLog "ОШИБКА ОТКРЫТИЯ ФАЙЛА"
+    DebugLog _
+        "Err.Number = " & _
+        Err.Number
+
+    DebugLog _
+        "Err.Description = " & _
+        Err.Description
+
+    DebugLog "========================================"
+
+
+    MsgBox _
+        "Ошибка при открытии файла:" & _
+        vbCrLf & _
+        Err.Number & _
+        " - " & _
+        Err.Description, _
+        vbCritical, _
+        "Ошибка"
+
+End Sub
+
+
+'==========================================================
+' ЗАГРУЗКА ЭМИТЕНТОВ
+'==========================================================
+
+Private Sub LoadIssuers()
+
+    Dim dict As Object
+
+    Dim ws As Worksheet
+
+    Dim key As Variant
+
+    Dim i As Long
+
+
+    Set dict = _
+        CreateObject("Scripting.Dictionary")
+
+    dict.CompareMode = vbTextCompare
+
+
+    IssuerCount = 0
+
+    Erase Issuers
+
+
+    '--------------------------------------
+    ' CLCRED1
+    '--------------------------------------
+
+    If SheetExists( _
+            "CLCRED1", _
+            SourceWB) Then
+
+        Set ws = _
+            SourceWB.Worksheets("CLCRED1")
+
+
+        AddIssuersToDictionary _
+            ws, _
+            dict
+
+    End If
+
+
+    '--------------------------------------
+    ' CLCRED2
+    '--------------------------------------
+
+    If SheetExists( _
+            "CLCRED2", _
+            SourceWB) Then
+
+        Set ws = _
+            SourceWB.Worksheets("CLCRED2")
+
+
+        AddIssuersToDictionary _
+            ws, _
+            dict
+
+    End If
+
+
+    '--------------------------------------
+    ' Эмитенты не найдены
+    '--------------------------------------
+
+    If dict.Count = 0 Then
+
+        Me.ListBox2.Clear
+
+        DebugLog _
+            "Эмитенты не найдены."
+
+        Exit Sub
+
+    End If
+
+
+    '--------------------------------------
+    ' Переносим Dictionary в массив
+    '--------------------------------------
+
+    ReDim Issuers( _
+        0 To dict.Count - 1)
+
+
+    i = 0
+
+
+    For Each key In dict.Keys
+
+        Issuers(i) = CStr(key)
+
+        i = i + 1
+
+    Next key
+
+
+    IssuerCount = dict.Count
+
+
+    DebugLog _
+        "Загружено уникальных эмитентов: " & _
+        IssuerCount
+
+
+    FillSearchList ""
+
+End Sub
+
+
+'==========================================================
+' ДОБАВЛЕНИЕ ISSUER В DICTIONARY
+'==========================================================
+
+Private Sub AddIssuersToDictionary( _
+                    ByVal ws As Worksheet, _
+                    ByVal dict As Object)
+
+    Dim issuerCol As Long
+
+    Dim lastRow As Long
+
+    Dim data As Variant
+
+    Dim r As Long
+
+    Dim issuer As String
+
+
+    issuerCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Issuer")
+
+
+    If issuerCol = 0 Then
+
+        DebugLog _
+            "На листе " & _
+            ws.Name & _
+            " колонка Issuer не найдена."
+
+        Exit Sub
+
+    End If
+
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            issuerCol).End(xlUp).Row
+
+
+    If lastRow < 2 Then Exit Sub
+
+
+    data = _
+        ws.Range( _
+            ws.Cells(2, issuerCol), _
+            ws.Cells(lastRow, issuerCol)).Value2
+
+
+    '--------------------------------------
+    ' В диапазоне только одна ячейка
+    '--------------------------------------
+
+    If lastRow = 2 Then
+
+        If Not IsError(data) Then
+
+            issuer = _
+                Trim$( _
+                    CStr(data))
+
+
+            If Len(issuer) > 0 Then
+
+                If Not dict.Exists(issuer) Then
+
+                    dict.Add _
+                        issuer, _
+                        issuer
+
+                End If
 
             End If
 
-            ' Меняем ТОЛЬКО выбранный портфель
-            If portfolioNumber = 1 Then
+        End If
 
-                settings(0) = Me.Портфель_1.Value
 
-            ElseIf portfolioNumber = 2 Then
+        Exit Sub
 
-                settings(1) = Me.Портфель_2.Value
+    End If
+
+
+    '--------------------------------------
+    ' Несколько строк
+    '--------------------------------------
+
+    For r = 1 To UBound(data, 1)
+
+        If Not IsError(data(r, 1)) Then
+
+            issuer = _
+                Trim$( _
+                    CStr(data(r, 1)))
+
+
+            If Len(issuer) > 0 Then
+
+                If Not dict.Exists(issuer) Then
+
+                    dict.Add _
+                        issuer, _
+                        issuer
+
+                End If
 
             End If
 
-            PortfolioSettings(issuer) = settings
+        End If
+
+    Next r
+
+End Sub
+
+
+'==========================================================
+' ПОИСК ЭМИТЕНТА
+'==========================================================
+
+Private Sub ComboBox1_Change()
+
+    Dim searchText As String
+
+
+    If IsLoadingSearch Then Exit Sub
+
+
+    searchText = _
+        Trim$( _
+            Me.ComboBox1.Text)
+
+
+    FillSearchList searchText
+
+End Sub
+
+
+'==========================================================
+' ЗАПОЛНЕНИЕ LISTBOX2
+'==========================================================
+
+Private Sub FillSearchList( _
+                    ByVal searchText As String)
+
+    Dim i As Long
+
+    Dim issuer As String
+
+
+    IsLoadingSearch = True
+
+
+    Me.ListBox2.Clear
+
+
+    '--------------------------------------
+    ' Фильтрация по части текста
+    '--------------------------------------
+
+    For i = 0 To IssuerCount - 1
+
+        issuer = Issuers(i)
+
+
+        If Len(searchText) = 0 Then
+
+            Me.ListBox2.AddItem issuer
+
+        Else
+
+            If InStr( _
+                    1, _
+                    issuer, _
+                    searchText, _
+                    vbTextCompare) > 0 Then
+
+                Me.ListBox2.AddItem issuer
+
+            End If
 
         End If
 
     Next i
 
-    ' Обновляем отображение портфелей,
-    ' но сохраняем текущее выделение
-    RefreshListBox3PortfolioText
+
+    '--------------------------------------
+    ' Восстанавливаем выделение
+    '
+    ' Даже если эмитент сейчас скрыт
+    ' другим поисковым запросом,
+    ' SelectedIssuers его сохраняет.
+    '--------------------------------------
+
+    RestoreSelectedIssuersInListBox2
+
+
+    IsLoadingSearch = False
+
+End Sub
+
+
+'==========================================================
+' ВОССТАНОВЛЕНИЕ ВЫБОРА В LISTBOX2
+'==========================================================
+
+Private Sub RestoreSelectedIssuersInListBox2()
+
+    Dim i As Long
+
+    Dim issuer As String
+
+
+    If SelectedIssuers Is Nothing Then Exit Sub
+
+
+    For i = 0 To Me.ListBox2.ListCount - 1
+
+        issuer = _
+            CStr( _
+                Me.ListBox2.List(i))
+
+
+        If SelectedIssuers.Exists(issuer) Then
+
+            Me.ListBox2.Selected(i) = True
+
+        End If
+
+    Next i
+
+End Sub
+
+
+'==========================================================
+' ИЗМЕНЕНИЕ ВЫБОРА LISTBOX2
+'
+' Именно здесь эмитенты добавляются/удаляются
+' из постоянного SelectedIssuers.
+'==========================================================
+
+Private Sub ListBox2_Change()
+
+    Dim i As Long
+
+    Dim issuer As String
+
+
+    If IsLoadingSearch Then Exit Sub
+
+
+    If SelectedIssuers Is Nothing Then
+
+        Set SelectedIssuers = _
+            CreateObject("Scripting.Dictionary")
+
+        SelectedIssuers.CompareMode = vbTextCompare
+
+    End If
+
+
+    For i = 0 To Me.ListBox2.ListCount - 1
+
+        issuer = _
+            Trim$( _
+                CStr( _
+                    Me.ListBox2.List(i)))
+
+
+        If Len(issuer) > 0 Then
+
+
+            If Me.ListBox2.Selected(i) Then
+
+                '----------------------------------
+                ' Добавляем выбранного эмитента
+                '----------------------------------
+
+                If Not SelectedIssuers.Exists(issuer) Then
+
+                    SelectedIssuers.Add _
+                        issuer, _
+                        True
+
+                End If
+
+
+            Else
+
+                '----------------------------------
+                ' Удаляем только если он был выбран
+                '----------------------------------
+
+                If SelectedIssuers.Exists(issuer) Then
+
+                    SelectedIssuers.Remove issuer
+
+                End If
+
+            End If
+
+        End If
+
+    Next i
+
+
+    ' Обновляем ListBox3
+    UpdateSelectedIssuerList
+
+End Sub
+
+
+'==========================================================
+' КЛИК В LISTBOX2
+'
+' Запоминаем текущего эмитента.
+'==========================================================
+
+Private Sub ListBox2_Click()
+
+    Dim index As Long
+
+    Dim issuer As String
+
+
+    If IsLoadingSearch Then Exit Sub
+
+
+    index = Me.ListBox2.ListIndex
+
+
+    If index < 0 Then Exit Sub
+
+
+    issuer = _
+        Trim$( _
+            CStr( _
+                Me.ListBox2.List(index)))
+
+
+    If Len(issuer) = 0 Then Exit Sub
+
+
+    ActiveIssuer = issuer
+
+
+    DebugLog _
+        "ActiveIssuer = [" & _
+        ActiveIssuer & "]"
+
 
     LoadPortfolioForSelectedIssuers
+
+End Sub
+
+
+'==========================================================
+' LISTBOX3
+'
+' Изменение выделения:
+'
+' Ctrl + Click
+' Shift + Click
+'
+'==========================================================
+
+Private Sub ListBox3_Change()
+
+    If IsLoadingPortfolio Then Exit Sub
+
+
+    LoadPortfolioForSelectedIssuers
+
+End Sub
+
+
+'==========================================================
+' CTRL+A В LISTBOX3
+'
+' Выбирает всех эмитентов.
+'==========================================================
+
+Private Sub ListBox3_KeyDown( _
+                    ByVal KeyCode As MSForms.ReturnInteger, _
+                    ByVal Shift As Integer)
+
+    Dim i As Long
+
+
+    ' Ctrl + A
+    '
+    ' Shift = 2 означает Ctrl
+    ' KeyCode = 65 означает A
+
+    If KeyCode = 65 And _
+       (Shift And 2) <> 0 Then
+
+
+        IsLoadingPortfolio = True
+
+
+        For i = 0 To Me.ListBox3.ListCount - 1
+
+            Me.ListBox3.Selected(i) = True
+
+        Next i
+
+
+        IsLoadingPortfolio = False
+
+
+        LoadPortfolioForSelectedIssuers
+
+
+        KeyCode = 0
+
+    End If
+
+End Sub
+
+
+'==========================================================
+' ЗАГРУЗКА ПОРТФЕЛЕЙ ДЛЯ ВЫДЕЛЕННЫХ ЭМИТЕНТОВ
+'
+' Если выбран один:
+'   показываем его настройки.
+'
+' Если выбрано несколько:
+'   CheckBox = True только если портфель
+'   назначен ВСЕМ выбранным.
+'==========================================================
+
+Private Sub LoadPortfolioForSelectedIssuers()
+
+    Dim i As Long
+
+    Dim issuer As String
+
+    Dim selectedCount As Long
+
+    Dim allP1 As Boolean
+    Dim allP2 As Boolean
+
+    Dim settings As Variant
+
+
+    If SelectedIssuers Is Nothing Then Exit Sub
+
+
+    selectedCount = 0
+
+    allP1 = True
+    allP2 = True
+
+
+    '--------------------------------------
+    ' Анализ выделенных строк
+    '--------------------------------------
+
+    For i = 0 To Me.ListBox3.ListCount - 1
+
+        If Me.ListBox3.Selected(i) Then
+
+            selectedCount = _
+                selectedCount + 1
+
+
+            issuer = _
+                CStr( _
+                    Me.ListBox3.List(i, 0))
+
+
+            If PortfolioSettings.Exists(issuer) Then
+
+                settings = _
+                    PortfolioSettings(issuer)
+
+
+                If Not CBool(settings(0)) Then
+
+                    allP1 = False
+
+                End If
+
+
+                If Not CBool(settings(1)) Then
+
+                    allP2 = False
+
+                End If
+
+            Else
+
+                allP1 = False
+                allP2 = False
+
+            End If
+
+        End If
+
+    Next i
+
+
+    '--------------------------------------
+    ' Ничего не выбрано
+    '--------------------------------------
+
+    If selectedCount = 0 Then
+
+        ActiveIssuer = ""
+
+
+        IsLoadingPortfolio = True
+
+
+        Me.Портфель_1.Value = False
+        Me.Портфель_2.Value = False
+
+
+        IsLoadingPortfolio = False
+
+
+        Exit Sub
+
+    End If
+
+
+    '--------------------------------------
+    ' Если выбран один эмитент
+    '--------------------------------------
+
+    If selectedCount = 1 Then
+
+        For i = 0 To Me.ListBox3.ListCount - 1
+
+            If Me.ListBox3.Selected(i) Then
+
+                ActiveIssuer = _
+                    CStr( _
+                        Me.ListBox3.List(i, 0))
+
+                Exit For
+
+            End If
+
+        Next i
+
+    Else
+
+        ' Несколько эмитентов
+        ActiveIssuer = ""
+
+    End If
+
+
+    '--------------------------------------
+    ' Показываем общие настройки
+    '--------------------------------------
+
+    IsLoadingPortfolio = True
+
+
+    Me.Портфель_1.Value = allP1
+    Me.Портфель_2.Value = allP2
+
+
+    IsLoadingPortfolio = False
+
+End Sub
+
+
+'==========================================================
+' ПОРТФЕЛЬ 1
+'==========================================================
+
+Private Sub Портфель_1_Click()
+
+    If IsLoadingPortfolio Then Exit Sub
+
+
+    ApplyPortfolioToSelectedIssuers 1
+
+End Sub
+
+
+'==========================================================
+' ПОРТФЕЛЬ 2
+'==========================================================
+
+Private Sub Портфель_2_Click()
+
+    If IsLoadingPortfolio Then Exit Sub
+
+
+    ApplyPortfolioToSelectedIssuers 2
+
+End Sub
+
+
+'==========================================================
+' НАЗНАЧЕНИЕ ПОРТФЕЛЯ
+'
+' Применяется сразу ко ВСЕМ выбранным
+' в ListBox3 эмитентам.
+'==========================================================
+
+Private Sub ApplyPortfolioToSelectedIssuers( _
+                    ByVal portfolioNumber As Long)
+
+    Dim i As Long
+
+    Dim issuer As String
+
+    Dim selectedCount As Long
+
+    Dim settings As Variant
+
+    Dim newSettings(0 To 1) As Boolean
+
+    Dim checkboxValue As Boolean
+
+
+    '--------------------------------------
+    ' Получаем новое значение CheckBox
+    '--------------------------------------
+
+    If portfolioNumber = 1 Then
+
+        checkboxValue = _
+            (Me.Портфель_1.Value = True)
+
+    Else
+
+        checkboxValue = _
+            (Me.Портфель_2.Value = True)
+
+    End If
+
+
+    '--------------------------------------
+    ' Считаем выделенных
+    '--------------------------------------
+
+    For i = 0 To Me.ListBox3.ListCount - 1
+
+        If Me.ListBox3.Selected(i) Then
+
+            selectedCount = _
+                selectedCount + 1
+
+        End If
+
+    Next i
+
+
+    '--------------------------------------
+    ' Никого не выбрали
+    '--------------------------------------
+
+    If selectedCount = 0 Then
+
+        MsgBox _
+            "Выберите хотя бы одного эмитента в ListBox3.", _
+            vbExclamation, _
+            "Эмитент не выбран"
+
+
+        IsLoadingPortfolio = True
+
+
+        If portfolioNumber = 1 Then
+
+            Me.Портфель_1.Value = False
+
+        Else
+
+            Me.Портфель_2.Value = False
+
+        End If
+
+
+        IsLoadingPortfolio = False
+
+
+        Exit Sub
+
+    End If
+
+
+    '--------------------------------------
+    ' Применяем настройку к каждому
+    ' выделенному эмитенту
+    '--------------------------------------
+
+    For i = 0 To Me.ListBox3.ListCount - 1
+
+        If Me.ListBox3.Selected(i) Then
+
+
+            issuer = _
+                CStr( _
+                    Me.ListBox3.List(i, 0))
+
+
+            '----------------------------------
+            ' Получаем старые настройки
+            '----------------------------------
+
+            If PortfolioSettings.Exists(issuer) Then
+
+                settings = _
+                    PortfolioSettings(issuer)
+
+
+                newSettings(0) = _
+                    CBool(settings(0))
+
+
+                newSettings(1) = _
+                    CBool(settings(1))
+
+            Else
+
+                newSettings(0) = False
+                newSettings(1) = False
+
+            End If
+
+
+            '----------------------------------
+            ' Меняем только выбранный портфель
+            '----------------------------------
+
+            If portfolioNumber = 1 Then
+
+                newSettings(0) = _
+                    checkboxValue
+
+            Else
+
+                newSettings(1) = _
+                    checkboxValue
+
+            End If
+
+
+            '----------------------------------
+            ' Сохраняем
+            '----------------------------------
+
+            If PortfolioSettings.Exists(issuer) Then
+
+                PortfolioSettings(issuer) = _
+                    newSettings
+
+            Else
+
+                PortfolioSettings.Add _
+                    issuer, _
+                    newSettings
+
+            End If
+
+
+            DebugLog _
+                "Issuer [" & _
+                issuer & _
+                "] -> " & _
+                GetPortfolioText(issuer)
+
+        End If
+
+    Next i
+
+
+    '--------------------------------------
+    ' Обновляем ListBox3
+    '--------------------------------------
+
+    UpdateSelectedIssuerList
+
+
+    '--------------------------------------
+    ' Восстанавливаем выделение
+    '--------------------------------------
+
+    RestoreListBox3Selection
+
+
+    '--------------------------------------
+    ' Обновляем состояние CheckBox
+    '--------------------------------------
+
+    LoadPortfolioForSelectedIssuers
+
+End Sub
+
+
+'==========================================================
+' ОБНОВЛЕНИЕ LISTBOX3
+'==========================================================
+
+Private Sub UpdateSelectedIssuerList()
+
+    Dim keys As Variant
+
+    Dim key As Variant
+
+    Dim rowIndex As Long
+
+
+    IsLoadingPortfolio = True
+
+
+    Me.ListBox3.Clear
+
+
+    If SelectedIssuers Is Nothing Then
+
+        IsLoadingPortfolio = False
+
+        Exit Sub
+
+    End If
+
+
+    If SelectedIssuers.Count = 0 Then
+
+        IsLoadingPortfolio = False
+
+        Exit Sub
+
+    End If
+
+
+    keys = _
+        SelectedIssuers.Keys
+
+
+    For Each key In keys
+
+        Me.ListBox3.AddItem _
+            CStr(key)
+
+
+        rowIndex = _
+            Me.ListBox3.ListCount - 1
+
+
+        Me.ListBox3.List( _
+            rowIndex, _
+            1) = _
+                GetPortfolioText( _
+                    CStr(key))
+
+    Next key
+
+
+    IsLoadingPortfolio = False
+
+
+    ' Восстанавливаем выделение
+    RestoreListBox3Selection
+
+End Sub
+
+
+'==========================================================
+' ВОССТАНОВЛЕНИЕ ВЫДЕЛЕНИЯ LISTBOX3
+'==========================================================
+
+Private Sub RestoreListBox3Selection()
+
+    Dim i As Long
+
+    Dim issuer As String
+
+
+    If SelectedIssuers Is Nothing Then Exit Sub
+
+
+    IsLoadingPortfolio = True
+
+
+    For i = 0 To Me.ListBox3.ListCount - 1
+
+        issuer = _
+            CStr( _
+                Me.ListBox3.List(i, 0))
+
+
+        If SelectedIssuers.Exists(issuer) Then
+
+            Me.ListBox3.Selected(i) = True
+
+        Else
+
+            Me.ListBox3.Selected(i) = False
+
+        End If
+
+    Next i
+
+
+    IsLoadingPortfolio = False
+
+End Sub
+
+
+'==========================================================
+' ТЕКСТ ПОРТФЕЛЯ
+'==========================================================
+
+Private Function GetPortfolioText( _
+                    ByVal issuer As String) As String
+
+    Dim settings As Variant
+
+    Dim p1 As Boolean
+    Dim p2 As Boolean
+
+
+    GetPortfolioText = ""
+
+
+    If PortfolioSettings Is Nothing Then
+
+        GetPortfolioText = "Не назначен"
+
+        Exit Function
+
+    End If
+
+
+    If Not PortfolioSettings.Exists(issuer) Then
+
+        GetPortfolioText = "Не назначен"
+
+        Exit Function
+
+    End If
+
+
+    settings = _
+        PortfolioSettings(issuer)
+
+
+    p1 = CBool(settings(0))
+    p2 = CBool(settings(1))
+
+
+    If p1 And p2 Then
+
+        GetPortfolioText = _
+            "Портфель 1, Портфель 2"
+
+
+    ElseIf p1 Then
+
+        GetPortfolioText = _
+            "Портфель 1"
+
+
+    ElseIf p2 Then
+
+        GetPortfolioText = _
+            "Портфель 2"
+
+
+    Else
+
+        GetPortfolioText = _
+            "Не назначен"
+
+    End If
+
+End Function
+
+
+'==========================================================
+' COMMAND BUTTON 1
+'
+' ОСНОВНАЯ ОБРАБОТКА
+'==========================================================
+
+Private Sub CommandButton1_Click()
+
+    Dim keys As Variant
+
+    Dim issuer As Variant
+
+    Dim settings As Variant
+
+    Dim processedCount As Long
+
+
+    DebugLog "========================================"
+    DebugLog "НАЖАТА CommandButton1"
+    DebugLog "========================================"
+
+
+    '--------------------------------------
+    ' Проверяем файл
+    '--------------------------------------
+
+    If SourceWB Is Nothing Then
+
+        MsgBox _
+            "Сначала выберите Excel-файл.", _
+            vbExclamation, _
+            "Файл не выбран"
+
+        Exit Sub
+
+    End If
+
+
+    '--------------------------------------
+    ' Проверяем SelectedIssuers
+    '--------------------------------------
+
+    If SelectedIssuers Is Nothing Then
+
+        MsgBox _
+            "Выберите хотя бы одного эмитента.", _
+            vbExclamation, _
+            "Эмитент не выбран"
+
+        Exit Sub
+
+    End If
+
+
+    If SelectedIssuers.Count = 0 Then
+
+        MsgBox _
+            "Выберите хотя бы одного эмитента.", _
+            vbExclamation, _
+            "Эмитент не выбран"
+
+        Exit Sub
+
+    End If
+
+
+    '--------------------------------------
+    ' Создаём новый результат
+    '--------------------------------------
+
+    Set OutputRows = New Collection
+
+    Me.ListBox1.Clear
+
+
+    keys = _
+        SelectedIssuers.Keys
+
+
+    '--------------------------------------
+    ' Обрабатываем каждого эмитента
+    ' с его собственными портфелями
+    '--------------------------------------
+
+    For Each issuer In keys
+
+        DebugLog "----------------------------------------"
+
+        DebugLog _
+            "Обработка эмитента: [" & _
+            CStr(issuer) & "]"
+
+
+        If PortfolioSettings.Exists( _
+                CStr(issuer)) Then
+
+
+            settings = _
+                PortfolioSettings( _
+                    CStr(issuer))
+
+
+            '----------------------------------
+            ' ПОРТФЕЛЬ 1
+            '----------------------------------
+
+            If CBool(settings(0)) Then
+
+                DebugLog _
+                    "Назначен Портфель 1"
+
+
+                BuildPortfolioData _
+                    CStr(issuer), _
+                    1
+
+
+                processedCount = _
+                    processedCount + 1
+
+            End If
+
+
+            '----------------------------------
+            ' ПОРТФЕЛЬ 2
+            '----------------------------------
+
+            If CBool(settings(1)) Then
+
+                DebugLog _
+                    "Назначен Портфель 2"
+
+
+                BuildPortfolioData _
+                    CStr(issuer), _
+                    2
+
+
+                processedCount = _
+                    processedCount + 1
+
+            End If
+
+        Else
+
+            DebugLog _
+                "Для эмитента портфель не назначен."
+
+        End If
+
+    Next issuer
+
+
+    '--------------------------------------
+    ' Выводим результат
+    '--------------------------------------
+
+    PutOutputToListBox
+
+
+    '--------------------------------------
+    ' Сообщение
+    '--------------------------------------
+
+    If OutputRows.Count = 0 Then
+
+        MsgBox _
+            "Для выбранных эмитентов и назначенных портфелей данные не найдены.", _
+            vbInformation, _
+            "Результат"
+
+    Else
+
+        DebugLog _
+            "Итоговых строк: " & _
+            OutputRows.Count
+
+    End If
+
+
+    DebugLog "========================================"
+    DebugLog "ОБРАБОТКА ЗАВЕРШЕНА"
+    DebugLog "========================================"
+
+End Sub
+
+
+'==========================================================
+' ФОРМИРОВАНИЕ ДАННЫХ ПОРТФЕЛЯ
+'==========================================================
+
+Private Sub BuildPortfolioData( _
+                    ByVal issuer As String, _
+                    ByVal portfolioNumber As Long)
+
+    Dim rowData() As Variant
+
+    Dim clcredSheet As String
+
+    Dim dllSheet As String
+
+    Dim limitGroup As String
+
+
+    ReDim rowData( _
+        0 To OUTPUT_COLUMNS - 1)
+
+
+    '--------------------------------------
+    ' Определяем листы
+    '--------------------------------------
+
+    If portfolioNumber = 1 Then
+
+        clcredSheet = "CLCRED1"
+
+        dllSheet = "DLL_MML1"
+
+        limitGroup = "CCLCRED1"
+
+    Else
+
+        clcredSheet = "CLCRED2"
+
+        dllSheet = "DLL_MML2"
+
+        limitGroup = "CCLCRED2"
+
+    End If
+
+
+    DebugLog "----------------------------------------"
+
+    DebugLog _
+        "ФОРМИРОВАНИЕ ПОРТФЕЛЯ " & _
+        portfolioNumber
+
+    DebugLog _
+        "Issuer = [" & _
+        issuer & "]"
+
+
+    ClearRowData rowData
+
+
+    rowData(COL_ISSUER) = issuer
+
+    rowData(COL_PORTFOLIO) = _
+        "Портфель " & _
+        portfolioNumber
+
+
+    '--------------------------------------
+    ' CLCRED
+    '--------------------------------------
+
+    If SheetExists( _
+            clcredSheet, _
+            SourceWB) Then
+
+        GetCLCREDData _
+            clcredSheet, _
+            issuer, _
+            rowData
+
+    Else
+
+        DebugLog _
+            "Лист " & _
+            clcredSheet & _
+            " отсутствует."
+
+    End If
+
+
+    '--------------------------------------
+    ' FPL
+    '--------------------------------------
+
+    If SheetExists( _
+            "FPL", _
+            SourceWB) Then
+
+        GetLimitExposureData _
+            "FPL", _
+            issuer, _
+            limitGroup, _
+            rowData, _
+            COL_FPL_LIMIT, _
+            COL_FPL_EXPOSURE
+
+    End If
+
+
+    '--------------------------------------
+    ' HML
+    '--------------------------------------
+
+    If SheetExists( _
+            "HML", _
+            SourceWB) Then
+
+        GetLimitExposureData _
+            "HML", _
+            issuer, _
+            limitGroup, _
+            rowData, _
+            COL_HML_LIMIT, _
+            COL_HML_EXPOSURE
+
+    End If
+
+
+    '--------------------------------------
+    ' DLL_MML
+    '--------------------------------------
+
+    If SheetExists( _
+            dllSheet, _
+            SourceWB) Then
+
+        GetLimitExposureData _
+            dllSheet, _
+            issuer, _
+            "", _
+            rowData, _
+            COL_DLL_LIMIT, _
+            COL_DLL_EXPOSURE
+
+    End If
+
+
+    AddOutputRow rowData
+
+End Sub
+
+
+'==========================================================
+' CLCRED DATA
+'==========================================================
+
+Private Function GetCLCREDData( _
+                    ByVal sheetName As String, _
+                    ByVal issuer As String, _
+                    ByRef rowData() As Variant) As Boolean
+
+    Dim ws As Worksheet
+
+    Dim issuerCol As Long
+
+    Dim assetCol As Long
+
+    Dim isinCol As Long
+
+    Dim tickerCol As Long
+
+    Dim zeusCol As Long
+
+    Dim codeCol As Long
+
+    Dim ratingCol As Long
+
+    Dim limitCol As Long
+
+    Dim exposureCol As Long
+
+    Dim expirationCol As Long
+
+    Dim commentCol As Long
+
+    Dim lastRow As Long
+
+    Dim r As Long
+
+
+    GetCLCREDData = False
+
+
+    Set ws = _
+        SourceWB.Worksheets(sheetName)
+
+
+    DebugLog "----------------------------------------"
+
+    DebugLog _
+        "ЧТЕНИЕ CLCRED"
+
+    DebugLog _
+        "Лист = " & _
+        sheetName
+
+
+    '--------------------------------------
+    ' Колонки
+    '--------------------------------------
+
+    issuerCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Issuer")
+
+
+    assetCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Asset")
+
+
+    isinCol = _
+        GetHeaderColumn( _
+            ws, _
+            "ISIN")
+
+
+    tickerCol = _
+        GetHeaderColumn( _
+            ws, _
+            "ticker")
+
+
+    zeusCol = _
+        GetHeaderColumn( _
+            ws, _
+            "ZeusCode")
+
+
+    If zeusCol = 0 Then
+
+        zeusCol = _
+            GetHeaderColumn( _
+                ws, _
+                "Zeus")
+
+    End If
+
+
+    codeCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Code")
+
+
+    If codeCol = 0 Then
+
+        codeCol = _
+            GetHeaderColumn( _
+                ws, _
+                "IssuerCode")
+
+    End If
+
+
+    ratingCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Rating")
+
+
+    limitCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Limit")
+
+
+    exposureCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Exposure")
+
+
+    expirationCol = _
+        GetHeaderColumn( _
+            ws, _
+            "LimitExpiration")
+
+
+    commentCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Comment")
+
+
+    '--------------------------------------
+    ' Проверяем Issuer
+    '--------------------------------------
+
+    If issuerCol = 0 Then
+
+        DebugLog _
+            "ОШИБКА: Issuer не найден."
+
+        Exit Function
+
+    End If
+
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            issuerCol).End(xlUp).Row
+
+
+    '--------------------------------------
+    ' Ищем агрегатную строку
+    '--------------------------------------
+
+    For r = 2 To lastRow
+
+
+        If StrComp( _
+                Trim$( _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        issuerCol)), _
+                issuer, _
+                vbTextCompare) = 0 Then
+
+
+            If IsAggregateRow( _
+                    ws, _
+                    r, _
+                    assetCol, _
+                    isinCol, _
+                    tickerCol) Then
+
+
+                DebugLog _
+                    "АГРЕГИРОВАННАЯ СТРОКА CLCRED: " & _
+                    r
+
+
+                rowData(COL_ISSUER) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        issuerCol)
+
+
+                rowData(COL_ZEUS) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        zeusCol)
+
+
+                rowData(COL_CODE) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        codeCol)
+
+
+                rowData(COL_RATING) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        ratingCol)
+
+
+                rowData(COL_CLCRED_LIMIT) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        limitCol)
+
+
+                rowData(COL_CLCRED_EXPOSURE) = _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        exposureCol)
+
+
+                rowData(COL_EXPIRATION) = _
+                    ReadExpiration( _
+                        ws, _
+                        r, _
+                        expirationCol)
+
+
+                rowData(COL_COMMENT) = _
+                    ReadComment( _
+                        ws, _
+                        r, _
+                        commentCol)
+
+
+                GetCLCREDData = True
+
+
+                Exit Function
+
+            End If
+
+        End If
+
+    Next r
+
+
+    DebugLog _
+        "Агрегированная строка CLCRED НЕ найдена."
+
+End Function
+
+
+'==========================================================
+' LIMIT / EXPOSURE
+'==========================================================
+
+Private Sub GetLimitExposureData( _
+                    ByVal sheetName As String, _
+                    ByVal issuer As String, _
+                    ByVal requiredLimitGroup As String, _
+                    ByRef rowData() As Variant, _
+                    ByVal resultLimitIndex As Long, _
+                    ByVal resultExposureIndex As Long)
+
+    Dim ws As Worksheet
+
+    Dim issuerCol As Long
+
+    Dim limitGroupCol As Long
+
+    Dim assetCol As Long
+
+    Dim isinCol As Long
+
+    Dim tickerCol As Long
+
+    Dim limitCol As Long
+
+    Dim exposureCol As Long
+
+    Dim lastRow As Long
+
+    Dim r As Long
+
+
+    Set ws = _
+        SourceWB.Worksheets(sheetName)
+
+
+    DebugLog "----------------------------------------"
+
+    DebugLog _
+        "ЧТЕНИЕ " & _
+        sheetName
+
+
+    '--------------------------------------
+    ' Колонки
+    '--------------------------------------
+
+    issuerCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Issuer")
+
+
+    limitGroupCol = _
+        GetHeaderColumn( _
+            ws, _
+            "LimitGroup")
+
+
+    assetCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Asset")
+
+
+    isinCol = _
+        GetHeaderColumn( _
+            ws, _
+            "ISIN")
+
+
+    tickerCol = _
+        GetHeaderColumn( _
+            ws, _
+            "ticker")
+
+
+    limitCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Limit")
+
+
+    exposureCol = _
+        GetHeaderColumn( _
+            ws, _
+            "Exposure")
+
+
+    '--------------------------------------
+    ' Проверяем Issuer
+    '--------------------------------------
+
+    If issuerCol = 0 Then
+
+        DebugLog _
+            "Issuer отсутствует на листе " & _
+            sheetName
+
+        Exit Sub
+
+    End If
+
+
+    '--------------------------------------
+    ' HML/FPL требуют LimitGroup
+    '--------------------------------------
+
+    If Len(requiredLimitGroup) > 0 Then
+
+        If limitGroupCol = 0 Then
+
+            DebugLog _
+                "ОШИБКА: LimitGroup отсутствует на " & _
+                sheetName
+
+            Exit Sub
+
+        End If
+
+    End If
+
+
+    '--------------------------------------
+    ' Должен существовать хотя бы один
+    ' из Limit / Exposure
+    '--------------------------------------
+
+    If limitCol = 0 And _
+       exposureCol = 0 Then
+
+        DebugLog _
+            "Limit и Exposure отсутствуют на " & _
+            sheetName
+
+        Exit Sub
+
+    End If
+
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            issuerCol).End(xlUp).Row
+
+
+    '--------------------------------------
+    ' Ищем нужную строку
+    '--------------------------------------
+
+    For r = 2 To lastRow
+
+
+        If StrComp( _
+                Trim$( _
+                    GetCellValue( _
+                        ws, _
+                        r, _
+                        issuerCol)), _
+                issuer, _
+                vbTextCompare) = 0 Then
+
+
+            '----------------------------------
+            ' Проверяем LimitGroup
+            '----------------------------------
+
+            If Len(requiredLimitGroup) > 0 Then
+
+                If StrComp( _
+                        Trim$( _
+                            GetCellValue( _
+                                ws, _
+                                r, _
+                                limitGroupCol)), _
+                        requiredLimitGroup, _
+                        vbTextCompare) <> 0 Then
+
+                    GoTo NextRow
+
+                End If
+
+            End If
+
+
+            '----------------------------------
+            ' Проверяем Aggregate Row
+            '----------------------------------
+
+            If IsAggregateRow( _
+                    ws, _
+                    r, _
+                    assetCol, _
+                    isinCol, _
+                    tickerCol) Then
+
+
+                DebugLog _
+                    "Агрегированная строка найдена: " & _
+                    r
+
+
+                If limitCol > 0 Then
+
+                    rowData(resultLimitIndex) = _
+                        GetCellValue( _
+                            ws, _
+                            r, _
+                            limitCol)
+
+                End If
+
+
+                If exposureCol > 0 Then
+
+                    rowData(resultExposureIndex) = _
+                        GetCellValue( _
+                            ws, _
+                            r, _
+                            exposureCol)
+
+                End If
+
+
+                Exit Sub
+
+            End If
+
+        End If
+
+
+NextRow:
+
+    Next r
+
+
+    DebugLog _
+        "Агрегированные данные " & _
+        sheetName & _
+        " не найдены."
+
+End Sub
+
+
+'==========================================================
+' AGGREGATE ROW
+'
+' Aggregate:
+'
+' Asset  = пусто
+' ISIN   = пусто
+' ticker = пусто
+'
+' Пустым считается:
+' - Empty
+' - ""
+' - формула, возвращающая ""
+' - пробелы
+' - отсутствующая колонка
+'==========================================================
+
+Private Function IsAggregateRow( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal assetCol As Long, _
+                    ByVal isinCol As Long, _
+                    ByVal tickerCol As Long) As Boolean
+
+    IsAggregateRow = False
+
+
+    If Not IsEmptyValue( _
+            ws, _
+            rowNum, _
+            assetCol) Then Exit Function
+
+
+    If Not IsEmptyValue( _
+            ws, _
+            rowNum, _
+            isinCol) Then Exit Function
+
+
+    If Not IsEmptyValue( _
+            ws, _
+            rowNum, _
+            tickerCol) Then Exit Function
+
+
+    IsAggregateRow = True
+
+End Function
+
+
+'==========================================================
+' EMPTY VALUE
+'==========================================================
+
+Private Function IsEmptyValue( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal colNum As Long) As Boolean
+
+    Dim value As Variant
+
+
+    IsEmptyValue = True
+
+
+    ' Если колонки нет,
+    ' считаем значение пустым.
+    If colNum = 0 Then Exit Function
+
+
+    On Error GoTo ExitFunction
+
+
+    value = _
+        ws.Cells( _
+            rowNum, _
+            colNum).Value
+
+
+    If IsError(value) Then Exit Function
+
+    If IsEmpty(value) Then Exit Function
+
+    If IsNull(value) Then Exit Function
+
+
+    If Len( _
+            Trim$( _
+                CStr(value))) > 0 Then
+
+        IsEmptyValue = False
+
+    End If
+
+
+ExitFunction:
+
+End Function
+
+
+'==========================================================
+' EXPIRATION
+'==========================================================
+
+Private Function ReadExpiration( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal colNum As Long) As String
+
+    Dim value As Variant
+
+    Dim textValue As String
+
+    Dim dt As Date
+
+
+    ReadExpiration = ""
+
+
+    If colNum = 0 Then Exit Function
+
+
+    On Error GoTo SafeExit
+
+
+    value = _
+        ws.Cells( _
+            rowNum, _
+            colNum).Value
+
+
+    If IsError(value) Then Exit Function
+
+    If IsEmpty(value) Then Exit Function
+
+    If IsNull(value) Then Exit Function
+
+
+    textValue = _
+        CStr(value)
+
+
+    If Len( _
+            Trim$(textValue)) = 0 Then Exit Function
+
+
+    If IsDate(value) Then
+
+        dt = CDate(value)
+
+
+        ReadExpiration = _
+            Format$( _
+                dt, _
+                "dd/mm/yyyy")
+
+    Else
+
+        ReadExpiration = _
+            textValue
+
+    End If
+
+
+    Exit Function
+
+
+SafeExit:
+
+    ReadExpiration = ""
+
+End Function
+
+
+'==========================================================
+' COMMENT
+'==========================================================
+
+Private Function ReadComment( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal colNum As Long) As String
+
+    Dim value As Variant
+
+
+    ReadComment = ""
+
+
+    If colNum = 0 Then Exit Function
+
+
+    On Error GoTo SafeExit
+
+
+    value = _
+        ws.Cells( _
+            rowNum, _
+            colNum).Value
+
+
+    If IsError(value) Then Exit Function
+
+    If IsEmpty(value) Then Exit Function
+
+    If IsNull(value) Then Exit Function
+
+
+    ReadComment = _
+        CStr(value)
+
+
+    Exit Function
+
+
+SafeExit:
+
+    ReadComment = ""
+
+End Function
+
+
+'==========================================================
+' ДОБАВЛЕНИЕ СТРОКИ В РЕЗУЛЬТАТ
+'==========================================================
+
+Private Sub AddOutputRow( _
+                    ByRef rowData() As Variant)
+
+    Dim newRow() As Variant
+
+    Dim c As Long
+
+
+    ReDim newRow( _
+        0 To OUTPUT_COLUMNS - 1)
+
+
+    For c = 0 To OUTPUT_COLUMNS - 1
+
+        newRow(c) = _
+            rowData(c)
+
+    Next c
+
+
+    If OutputRows Is Nothing Then
+
+        Set OutputRows = New Collection
+
+    End If
+
+
+    OutputRows.Add newRow
+
+End Sub
+
+
+'==========================================================
+' ВЫВОД РЕЗУЛЬТАТА В LISTBOX1
+'==========================================================
+
+Private Sub PutOutputToListBox()
+
+    Dim listData() As Variant
+
+    Dim rowData As Variant
+
+    Dim r As Long
+
+    Dim c As Long
+
+
+    Me.ListBox1.Clear
+
+
+    If OutputRows Is Nothing Then Exit Sub
+
+
+    If OutputRows.Count = 0 Then Exit Sub
+
+
+    '--------------------------------------
+    ' Создаём двумерный массив
+    ' нужного окончательного размера
+    '
+    ' Никакого ReDim Preserve здесь нет.
+    '--------------------------------------
+
+    ReDim listData( _
+        0 To OutputRows.Count - 1, _
+        0 To OUTPUT_COLUMNS - 1)
+
+
+    For r = 1 To OutputRows.Count
+
+        rowData = _
+            OutputRows(r)
+
+
+        For c = 0 To OUTPUT_COLUMNS - 1
+
+            listData( _
+                r - 1, _
+                c) = _
+                    SafeListValue( _
+                        rowData(c))
+
+        Next c
+
+    Next r
+
+
+    On Error GoTo ListBoxError
+
+
+    Me.ListBox1.List = listData
+
+
+    DebugLog _
+        "ListBox1 заполнен."
+
+    DebugLog _
+        "Rows = " & _
+        OutputRows.Count
+
+    DebugLog _
+        "Columns = " & _
+        OUTPUT_COLUMNS
+
+
+    Exit Sub
+
+
+ListBoxError:
+
+    DebugLog "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+
+    DebugLog _
+        "ОШИБКА ЗАПОЛНЕНИЯ LISTBOX1"
+
+    DebugLog _
+        "Err.Number = " & _
+        Err.Number
+
+    DebugLog _
+        "Err.Description = " & _
+        Err.Description
+
+    DebugLog "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+
+
+    MsgBox _
+        "Ошибка при заполнении результата:" & _
+        vbCrLf & _
+        Err.Number & _
+        " - " & _
+        Err.Description, _
+        vbCritical, _
+        "Ошибка"
+
+End Sub
+
+
+'==========================================================
+' SAFE VALUE ДЛЯ LISTBOX
+'==========================================================
+
+Private Function SafeListValue( _
+                    ByVal value As Variant) As String
+
+    SafeListValue = ""
+
+
+    On Error GoTo SafeExit
+
+
+    If IsError(value) Then Exit Function
+
+    If IsNull(value) Then Exit Function
+
+    If IsEmpty(value) Then Exit Function
+
+
+    SafeListValue = _
+        CStr(value)
+
+
+    Exit Function
+
+
+SafeExit:
+
+    SafeListValue = ""
+
+End Function
+
+
+'==========================================================
+' ПОЛУЧЕНИЕ ЗНАЧЕНИЯ ЯЧЕЙКИ
+'==========================================================
+
+Private Function GetCellValue( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal colNum As Long) As String
+
+    Dim value As Variant
+
+
+    GetCellValue = ""
+
+
+    If colNum = 0 Then Exit Function
+
+
+    On Error GoTo SafeExit
+
+
+    value = _
+        ws.Cells( _
+            rowNum, _
+            colNum).Value
+
+
+    If IsError(value) Then Exit Function
+
+    If IsEmpty(value) Then Exit Function
+
+    If IsNull(value) Then Exit Function
+
+
+    GetCellValue = _
+        CStr(value)
+
+
+    Exit Function
+
+
+SafeExit:
+
+    GetCellValue = ""
+
+End Function
+
+
+'==========================================================
+' ПОИСК КОЛОНКИ ПО ЗАГОЛОВКУ
+'==========================================================
+
+Private Function GetHeaderColumn( _
+                    ByVal ws As Worksheet, _
+                    ByVal headerName As String) As Long
+
+    Dim lastCol As Long
+
+    Dim c As Long
+
+    Dim currentHeader As String
+
+
+    GetHeaderColumn = 0
+
+
+    On Error GoTo SafeExit
+
+
+    lastCol = _
+        ws.Cells( _
+            1, _
+            ws.Columns.Count).End(xlToLeft).Column
+
+
+    For c = 1 To lastCol
+
+
+        If Not IsError( _
+                ws.Cells(1, c).Value) Then
+
+
+            currentHeader = _
+                Trim$( _
+                    CStr( _
+                        ws.Cells(1, c).Value))
+
+
+            If StrComp( _
+                    currentHeader, _
+                    headerName, _
+                    vbTextCompare) = 0 Then
+
+
+                GetHeaderColumn = c
+
+
+                Exit Function
+
+            End If
+
+        End If
+
+    Next c
+
+
+SafeExit:
+
+End Function
+
+
+'==========================================================
+' ПРОВЕРКА СУЩЕСТВОВАНИЯ ЛИСТА
+'==========================================================
+
+Private Function SheetExists( _
+                    ByVal sheetName As String, _
+                    ByVal wb As Workbook) As Boolean
+
+    Dim ws As Worksheet
+
+
+    SheetExists = False
+
+
+    If wb Is Nothing Then Exit Function
+
+
+    On Error Resume Next
+
+
+    Set ws = _
+        wb.Worksheets(sheetName)
+
+
+    On Error GoTo 0
+
+
+    If Not ws Is Nothing Then
+
+        SheetExists = True
+
+    End If
+
+End Function
+
+
+'==========================================================
+' ОЧИСТКА СТРОКИ
+'==========================================================
+
+Private Sub ClearRowData( _
+                    ByRef rowData() As Variant)
+
+    Dim c As Long
+
+
+    For c = 0 To OUTPUT_COLUMNS - 1
+
+        rowData(c) = ""
+
+    Next c
+
+End Sub
+
+
+'==========================================================
+' DEBUG LOG
+'==========================================================
+
+Private Sub DebugLog( _
+                    ByVal message As String)
+
+    Debug.Print _
+        Format$( _
+            Now, _
+            "hh:nn:ss") & _
+        " | " & _
+        message
+
+End Sub
+
+
+'==========================================================
+' ЗАКРЫТИЕ USERFORM
+'==========================================================
+
+Private Sub UserForm_Terminate()
+
+    On Error Resume Next
+
+
+    DebugLog _
+        "Закрытие UserForm."
+
+
+    '--------------------------------------
+    ' Закрываем исходный файл
+    '--------------------------------------
+
+    If Not SourceWB Is Nothing Then
+
+        If SourceWB.Name <> ThisWorkbook.Name Then
+
+            SourceWB.Close _
+                SaveChanges:=False
+
+        End If
+
+    End If
+
+
+    Set SourceWB = Nothing
+
+
+    IssuerCount = 0
+
+    Erase Issuers
+
+
+    Set SelectedIssuers = Nothing
+
+    Set PortfolioSettings = Nothing
+
+    Set OutputRows = Nothing
+
+
+    ActiveIssuer = ""
+
+
+    On Error GoTo 0
 
 End Sub
