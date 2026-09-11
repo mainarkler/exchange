@@ -945,3 +945,50 @@ Private Sub UserForm_Terminate()
     ActiveIssuer = ""
     On Error GoTo 0
 End Sub
+'==========================================================
+' ЗАПИСЬ LISTBOX1 В SHEET1
+'==========================================================
+Private Sub CommandButton3_Click()
+    Dim ws As Worksheet
+    Dim outputData() As Variant
+    Dim r As Long
+    Dim c As Long
+    Dim startRow As Long
+    Dim startCol As Long
+    Dim lastRow As Long
+    On Error GoTo ErrorHandler
+    If Me.ListBox1.ListCount = 0 Then
+        MsgBox "В ListBox1 нет данных для записи.", vbExclamation, "Нет данных"
+        Exit Sub
+    End If
+    Set ws = ThisWorkbook.Worksheets("Sheet1")
+    startRow = 5
+    startCol = 2
+    ReDim outputData(0 To Me.ListBox1.ListCount - 1, 0 To Me.ListBox1.ColumnCount - 1)
+    For r = 0 To Me.ListBox1.ListCount - 1
+        For c = 0 To Me.ListBox1.ColumnCount - 1
+            outputData(r, c) = SafeListValue(Me.ListBox1.List(r, c))
+        Next c
+    Next r
+    Application.ScreenUpdating = False
+    ws.Cells(startRow, startCol).Resize(Me.ListBox1.ListCount, Me.ListBox1.ColumnCount).Value = outputData
+    Application.ScreenUpdating = True
+    lastRow = startRow + Me.ListBox1.ListCount - 1
+    MsgBox "Данные успешно записаны на Sheet1." & vbCrLf & vbCrLf & "Начальная ячейка: B5" & vbCrLf & "Последняя строка: " & lastRow & vbCrLf & "Записано строк: " & Me.ListBox1.ListCount, vbInformation, "Готово"
+    DebugLog "========================================"
+    DebugLog "ДАННЫЕ ЗАПИСАНЫ НА SHEET1"
+    DebugLog "Начальная ячейка: B5"
+    DebugLog "Строк: " & Me.ListBox1.ListCount
+    DebugLog "Столбцов: " & Me.ListBox1.ColumnCount
+    DebugLog "Последняя строка: " & lastRow
+    DebugLog "========================================"
+    Exit Sub
+ErrorHandler:
+    Application.ScreenUpdating = True
+    DebugLog "========================================"
+    DebugLog "ОШИБКА ЗАПИСИ НА SHEET1"
+    DebugLog "Err.Number = " & Err.Number
+    DebugLog "Err.Description = " & Err.Description
+    DebugLog "========================================"
+    MsgBox "Ошибка при записи данных на Sheet1:" & vbCrLf & Err.Number & " - " & Err.Description, vbCritical, "Ошибка"
+End Sub
