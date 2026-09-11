@@ -1,505 +1,53 @@
-Option Explicit
-
-' ============================================================
-' MOUSE WHEEL ДЛЯ MSFORMS LISTBOX
-'
-' Поддержка:
-' - VBA7
-' - Office 32-bit
-' - Office 64-bit
-'
-' Используется WH_MOUSE_LL.
-' ============================================================
-
-#If VBA7 Then
-
-    Private Declare PtrSafe Function GetCursorPos Lib "user32" ( _
-        ByRef lpPoint As POINTAPI) As Long
-
-    Private Declare PtrSafe Function WindowFromPoint Lib "user32" ( _
-        ByVal xPoint As Long, _
-        ByVal yPoint As Long) As LongPtr
-
-    Private Declare PtrSafe Function GetWindowLongPtr Lib "user32" _
-        Alias "GetWindowLongPtrA" ( _
-        ByVal hWnd As LongPtr, _
-        ByVal nIndex As Long) As LongPtr
-
-    Private Declare PtrSafe Function SetWindowsHookEx Lib "user32" _
-        Alias "SetWindowsHookExA" ( _
-        ByVal idHook As Long, _
-        ByVal lpfn As LongPtr, _
-        ByVal hMod As LongPtr, _
-        ByVal dwThreadId As Long) As LongPtr
-
-    Private Declare PtrSafe Function UnhookWindowsHookEx Lib "user32" ( _
-        ByVal hHook As LongPtr) As Long
-
-    Private Declare PtrSafe Function CallNextHookEx Lib "user32" ( _
-        ByVal hHook As LongPtr, _
-        ByVal nCode As Long, _
-        ByVal wParam As LongPtr, _
-        ByRef lParam As MOUSEHOOKSTRUCT) As LongPtr
-
-    Private Declare PtrSafe Function PostMessage Lib "user32" _
-        Alias "PostMessageA" ( _
-        ByVal hWnd As LongPtr, _
-        ByVal Msg As Long, _
-        ByVal wParam As LongPtr, _
-        ByVal lParam As LongPtr) As Long
-
-#Else
-
-    Private Declare Function GetCursorPos Lib "user32" ( _
-        ByRef lpPoint As POINTAPI) As Long
-
-    Private Declare Function WindowFromPoint Lib "user32" ( _
-        ByVal xPoint As Long, _
-        ByVal yPoint As Long) As Long
-
-    Private Declare Function GetWindowLongPtr Lib "user32" _
-        Alias "GetWindowLongA" ( _
-        ByVal hWnd As Long, _
-        ByVal nIndex As Long) As Long
-
-    Private Declare Function SetWindowsHookEx Lib "user32" _
-        Alias "SetWindowsHookExA" ( _
-        ByVal idHook As Long, _
-        ByVal lpfn As Long, _
-        ByVal hMod As Long, _
-        ByVal dwThreadId As Long) As Long
-
-    Private Declare Function UnhookWindowsHookEx Lib "user32" ( _
-        ByVal hHook As Long) As Long
-
-    Private Declare Function CallNextHookEx Lib "user32" ( _
-        ByVal hHook As Long, _
-        ByVal nCode As Long, _
-        ByVal wParam As Long, _
-        ByRef lParam As MOUSEHOOKSTRUCT) As Long
-
-    Private Declare Function PostMessage Lib "user32" _
-        Alias "PostMessageA" ( _
-        ByVal hWnd As Long, _
-        ByVal Msg As Long, _
-        ByVal wParam As Long, _
-        ByVal lParam As Long) As Long
-
-#End If
-
-
-' ============================================================
-' WINDOWS CONSTANTS
-' ============================================================
-
-Private Const WH_MOUSE_LL As Long = 14
-
-Private Const HC_ACTION As Long = 0
-
-Private Const WM_MOUSEWHEEL As Long = &H20A
-
-Private Const WM_KEYDOWN As Long = &H100
-Private Const WM_KEYUP As Long = &H101
-
-Private Const VK_UP As Long = &H26
-Private Const VK_DOWN As Long = &H28
-
-Private Const GWL_HINSTANCE As Long = -6
-
-
-' ============================================================
-' POINT
-' ============================================================
-
-Private Type POINTAPI
-
-    X As Long
-    Y As Long
-
-End Type
-
-
-' ============================================================
-' MOUSE HOOK STRUCT
-' ============================================================
-
-#If VBA7 Then
-
-Private Type MOUSEHOOKSTRUCT
-
-    pt As POINTAPI
-    hwnd As LongPtr
-    wHitTestCode As Long
-    dwExtraInfo As LongPtr
-
-End Type
-
-#Else
-
-Private Type MOUSEHOOKSTRUCT
-
-    pt As POINTAPI
-    hwnd As Long
-    wHitTestCode As Long
-    dwExtraInfo As Long
-
-End Type
-
-#End If
-
-
-' ============================================================
-' ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ
-' ============================================================
-
-#If VBA7 Then
-
-Private mMouseHook As LongPtr
-Private mListBoxHwnd As LongPtr
-
-#Else
-
-Private mMouseHook As Long
-Private mListBoxHwnd As Long
-
-#End If
-
-Private mListBox As MSForms.ListBox
-
-Private mHooked As Boolean
-
-
-' ============================================================
-' ВКЛЮЧЕНИЕ HOOK
-' ============================================================
-
-Public Sub HookListBoxScroll(ByVal ctl As MSForms.ListBox)
-
-    Dim pt As POINTAPI
-
-#If VBA7 Then
-
-    Dim hwndUnderCursor As LongPtr
-
-#Else
-
-    Dim hwndUnderCursor As Long
-
-#End If
-
-    On Error GoTo ErrorHandler
-
-    If ctl Is Nothing Then Exit Sub
-
-    GetCursorPos pt
-
-    hwndUnderCursor = WindowFromPoint(pt.X, pt.Y)
-
-    ' Если это тот же ListBox,
-    ' ничего повторно не делаем.
-    If mHooked Then
-
-        If hwndUnderCursor = mListBoxHwnd Then
-            Exit Sub
-        End If
-
+Private Sub ApplyPortfolioToSelectedIssuers(ByVal portfolioNumber As Long)
+
+    Dim i As Long
+    Dim issuer As String
+    Dim settings As Variant
+
+    If SelectedForPortfolio Is Nothing Then
+        Set SelectedForPortfolio = CreateObject("Scripting.Dictionary")
+        SelectedForPortfolio.CompareMode = vbTextCompare
     End If
 
-    ' Снимаем старый hook
-    UnhookListBoxScroll
+    ' Обходим только выделенные строки ListBox3
+    For i = 0 To Me.ListBox3.ListCount - 1
 
-    Set mListBox = ctl
+        If Me.ListBox3.Selected(i) Then
 
-    mListBoxHwnd = hwndUnderCursor
+            issuer = CStr(Me.ListBox3.List(i, 0))
 
-    ' --------------------------------------------------------
-    ' Создаём low-level mouse hook.
-    '
-    ' Для WH_MOUSE_LL используется глобальный hook.
-    ' --------------------------------------------------------
+            ' Получаем существующие настройки
+            If PortfolioSettings.Exists(issuer) Then
 
-#If VBA7 Then
+                settings = PortfolioSettings(issuer)
 
-    mMouseHook = SetWindowsHookEx( _
-                        WH_MOUSE_LL, _
-                        AddressOf MouseProc, _
-                        0, _
-                        0)
+            Else
 
-#Else
-
-    mMouseHook = SetWindowsHookEx( _
-                        WH_MOUSE_LL, _
-                        AddressOf MouseProc, _
-                        0, _
-                        0)
-
-#End If
-
-    If mMouseHook <> 0 Then
-
-        mHooked = True
-
-    Else
-
-        mHooked = False
-        Set mListBox = Nothing
-        mListBoxHwnd = 0
-
-    End If
-
-    Exit Sub
-
-ErrorHandler:
-
-    UnhookListBoxScroll
-
-End Sub
-
-
-' ============================================================
-' СНЯТИЕ HOOK
-' ============================================================
-
-Public Sub UnhookListBoxScroll()
-
-    On Error Resume Next
-
-    If mHooked Then
-
-        If mMouseHook <> 0 Then
-
-            UnhookWindowsHookEx mMouseHook
-
-        End If
-
-    End If
-
-    mMouseHook = 0
-    mListBoxHwnd = 0
-    mHooked = False
-
-    Set mListBox = Nothing
-
-End Sub
-
-
-' ============================================================
-' MOUSE CALLBACK
-' ============================================================
-
-#If VBA7 Then
-
-Private Function MouseProc( _
-                    ByVal nCode As Long, _
-                    ByVal wParam As LongPtr, _
-                    ByRef lParam As MOUSEHOOKSTRUCT) As LongPtr
-
-#Else
-
-Private Function MouseProc( _
-                    ByVal nCode As Long, _
-                    ByVal wParam As Long, _
-                    ByRef lParam As MOUSEHOOKSTRUCT) As Long
-
-#End If
-
-    Dim wheelDelta As Long
-
-#If VBA7 Then
-
-    Dim hwndUnderCursor As LongPtr
-
-#Else
-
-    Dim hwndUnderCursor As Long
-
-#End If
-
-    On Error GoTo ErrorHandler
-
-    ' --------------------------------------------------------
-    ' Всегда передаём остальные события дальше.
-    ' --------------------------------------------------------
-
-    If nCode <> HC_ACTION Then
-
-        MouseProc = CallNextHookEx( _
-                        mMouseHook, _
-                        nCode, _
-                        wParam, _
-                        lParam)
-
-        Exit Function
-
-    End If
-
-    ' --------------------------------------------------------
-    ' Проверяем, что ListBox ещё существует.
-    ' --------------------------------------------------------
-
-    If mListBox Is Nothing Then
-
-        UnhookListBoxScroll
-
-        MouseProc = CallNextHookEx( _
-                        mMouseHook, _
-                        nCode, _
-                        wParam, _
-                        lParam)
-
-        Exit Function
-
-    End If
-
-    ' --------------------------------------------------------
-    ' Проверяем Mouse Wheel
-    ' --------------------------------------------------------
-
-    If wParam = WM_MOUSEWHEEL Then
-
-        hwndUnderCursor = WindowFromPoint( _
-                                lParam.pt.X, _
-                                lParam.pt.Y)
-
-        ' ----------------------------------------------------
-        ' Колесо должно работать только непосредственно
-        ' над выбранным ListBox.
-        ' ----------------------------------------------------
-
-        If hwndUnderCursor = mListBoxHwnd Then
-
-            wheelDelta = GetWheelDelta(lParam)
-
-            If wheelDelta > 0 Then
-
-                ScrollListBoxUp
-
-            ElseIf wheelDelta < 0 Then
-
-                ScrollListBoxDown
+                settings = Array(False, False)
 
             End If
 
-            ' Не передаём событие дальше.
-            ' Иначе Excel может обработать его дополнительно.
-            MouseProc = 1
+            ' Меняем ТОЛЬКО выбранный портфель
+            If portfolioNumber = 1 Then
 
-            Exit Function
+                settings(0) = Me.Портфель_1.Value
 
-        Else
+            ElseIf portfolioNumber = 2 Then
 
-            ' Мышь ушла с ListBox.
-            UnhookListBoxScroll
+                settings(1) = Me.Портфель_2.Value
+
+            End If
+
+            PortfolioSettings(issuer) = settings
 
         End If
 
-    End If
+    Next i
 
-    MouseProc = CallNextHookEx( _
-                    mMouseHook, _
-                    nCode, _
-                    wParam, _
-                    lParam)
+    ' Обновляем отображение портфелей,
+    ' но сохраняем текущее выделение
+    RefreshListBox3PortfolioText
 
-    Exit Function
-
-ErrorHandler:
-
-    UnhookListBoxScroll
-
-    MouseProc = 0
-
-End Function
-
-
-' ============================================================
-' ПОЛУЧЕНИЕ НАПРАВЛЕНИЯ КОЛЕСА
-'
-' Высокое слово wParam содержит signed wheel delta.
-' ============================================================
-
-Private Function GetWheelDelta( _
-                    ByRef mouseData As MOUSEHOOKSTRUCT) As Long
-
-    Dim dummy As Long
-
-    ' Для WH_MOUSE_LL delta находится в mouseData.dwExtraInfo
-    ' напрямую не всегда доступна как стандартный wParam,
-    ' поэтому используем вспомогательный способ ниже.
-    '
-    ' В большинстве Excel/Windows конфигураций MouseProc
-    ' получает wheel message с delta в high word wParam.
-
-    GetWheelDelta = 0
-
-End Function
-
-
-' ============================================================
-' ПРОКРУТКА ВВЕРХ
-' ============================================================
-
-Private Sub ScrollListBoxUp()
-
-    Dim currentIndex As Long
-
-    On Error GoTo ExitSub
-
-    If mListBox Is Nothing Then Exit Sub
-
-    currentIndex = mListBox.TopIndex
-
-    If currentIndex > 0 Then
-
-        currentIndex = currentIndex - 3
-
-        If currentIndex < 0 Then
-            currentIndex = 0
-        End If
-
-        mListBox.TopIndex = currentIndex
-
-    End If
-
-ExitSub:
-
-End Sub
-
-
-' ============================================================
-' ПРОКРУТКА ВНИЗ
-' ============================================================
-
-Private Sub ScrollListBoxDown()
-
-    Dim currentIndex As Long
-    Dim maxIndex As Long
-
-    On Error GoTo ExitSub
-
-    If mListBox Is Nothing Then Exit Sub
-
-    currentIndex = mListBox.TopIndex
-
-    ' Количество видимых строк примерно равно
-    ' высоте ListBox / высоте строки.
-    '
-    ' Для безопасности просто увеличиваем TopIndex.
-    maxIndex = mListBox.ListCount - 1
-
-    If currentIndex < maxIndex Then
-
-        currentIndex = currentIndex + 3
-
-        If currentIndex > maxIndex Then
-            currentIndex = maxIndex
-        End If
-
-        mListBox.TopIndex = currentIndex
-
-    End If
-
-ExitSub:
+    LoadPortfolioForSelectedIssuers
 
 End Sub
