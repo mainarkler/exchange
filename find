@@ -14,11 +14,19 @@ Private IsLoadingSearch As Boolean
 
 Private Sub UserForm_Initialize()
 
+    '------------------------------------------------------
+    ' Поле поиска эмитента
+    '------------------------------------------------------
+
     With Me.ComboBox1
         .Clear
         .Style = fmStyleDropDownCombo
         .MatchEntry = fmMatchEntryNone
     End With
+
+    '------------------------------------------------------
+    ' Список результатов поиска
+    '------------------------------------------------------
 
     With Me.ListBox2
         .Clear
@@ -27,22 +35,45 @@ Private Sub UserForm_Initialize()
         .ColumnWidths = "250 pt"
     End With
 
+    '------------------------------------------------------
+    ' Основной результат
+    '
+    ' 0  Issuer
+    ' 1  ZeusCode / Zeus
+    ' 2  Code / IssuerCode
+    ' 3  Rating
+    ' 4  Портфель
+    ' 5  CLCRED Limit
+    ' 6  CLCRED Exposure
+    ' 7  FPL Limit
+    ' 8  FPL Exposure
+    ' 9  HML Limit
+    ' 10 HML Exposure
+    ' 11 DLL MML Limit
+    ' 12 DLL MML Exposure
+    ' 13 LimitExpiration
+    ' 14 Comment
+    '------------------------------------------------------
+
     With Me.ListBox1
+
         .Clear
         .ColumnCount = 15
         .ColumnHeads = False
+
         .ColumnWidths = _
             "180 pt;80 pt;80 pt;60 pt;90 pt;" & _
             "90 pt;90 pt;90 pt;90 pt;" & _
             "90 pt;90 pt;100 pt;100 pt;" & _
             "100 pt;250 pt"
+
     End With
 
 End Sub
 
 
 '==========================================================
-' ВЫБОР EXCEL-ФАЙЛА
+' ВЫБОР ИСХОДНОГО EXCEL-ФАЙЛА
 '==========================================================
 
 Private Sub CommandButton2_Click()
@@ -59,6 +90,10 @@ Private Sub CommandButton2_Click()
 
     Application.ScreenUpdating = False
 
+    '------------------------------------------------------
+    ' Закрываем предыдущий источник
+    '------------------------------------------------------
+
     If Not SourceWB Is Nothing Then
 
         If SourceWB.Name <> ThisWorkbook.Name Then
@@ -69,13 +104,25 @@ Private Sub CommandButton2_Click()
 
     Set SourceWB = Nothing
 
+    '------------------------------------------------------
+    ' Открываем новый источник
+    '------------------------------------------------------
+
     Set SourceWB = Workbooks.Open( _
         Filename:=CStr(filePath), _
         ReadOnly:=True)
 
+    '------------------------------------------------------
+    ' Скрываем исходную книгу
+    '------------------------------------------------------
+
     If SourceWB.Windows.Count > 0 Then
         SourceWB.Windows(1).Visible = False
     End If
+
+    '------------------------------------------------------
+    ' Загружаем список эмитентов в память
+    '------------------------------------------------------
 
     LoadIssuers
 
@@ -103,7 +150,9 @@ End Sub
 
 
 '==========================================================
-' ЗАГРУЗКА ЭМИТЕНТОВ
+' ЗАГРУЗКА УНИКАЛЬНЫХ ЭМИТЕНТОВ
+'
+' Эмитенты берутся из CLCRED1 и CLCRED2.
 '==========================================================
 
 Private Sub LoadIssuers()
@@ -120,6 +169,10 @@ Private Sub LoadIssuers()
     IssuerCount = 0
     Erase Issuers
 
+    '------------------------------------------------------
+    ' CLCRED1
+    '------------------------------------------------------
+
     If SheetExists("CLCRED1", SourceWB) Then
 
         Set ws = SourceWB.Worksheets("CLCRED1")
@@ -127,6 +180,10 @@ Private Sub LoadIssuers()
         AddIssuersToDictionary ws, dict
 
     End If
+
+    '------------------------------------------------------
+    ' CLCRED2
+    '------------------------------------------------------
 
     If SheetExists("CLCRED2", SourceWB) Then
 
@@ -143,6 +200,10 @@ Private Sub LoadIssuers()
         Exit Sub
 
     End If
+
+    '------------------------------------------------------
+    ' Переносим Dictionary в массив
+    '------------------------------------------------------
 
     ReDim Issuers(0 To dict.Count - 1)
 
@@ -164,7 +225,7 @@ End Sub
 
 
 '==========================================================
-' ДОБАВЛЕНИЕ ЭМИТЕНТОВ
+' ДОБАВЛЕНИЕ ЭМИТЕНТОВ В DICTIONARY
 '==========================================================
 
 Private Sub AddIssuersToDictionary( _
@@ -173,7 +234,9 @@ Private Sub AddIssuersToDictionary( _
 
     Dim issuerCol As Long
     Dim lastRow As Long
+
     Dim data As Variant
+
     Dim r As Long
     Dim issuer As String
 
@@ -181,7 +244,8 @@ Private Sub AddIssuersToDictionary( _
 
     If issuerCol = 0 Then Exit Sub
 
-    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).Row
+    lastRow = _
+        ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).Row
 
     If lastRow < 2 Then Exit Sub
 
@@ -199,7 +263,9 @@ Private Sub AddIssuersToDictionary( _
             If Len(issuer) > 0 Then
 
                 If Not dict.Exists(issuer) Then
+
                     dict.Add issuer, issuer
+
                 End If
 
             End If
@@ -212,7 +278,7 @@ End Sub
 
 
 '==========================================================
-' ПОИСК
+' ПОИСК ЭМИТЕНТА
 '==========================================================
 
 Private Sub ComboBox1_Change()
@@ -228,6 +294,10 @@ Private Sub ComboBox1_Change()
 End Sub
 
 
+'==========================================================
+' ФИЛЬТРАЦИЯ СПИСКА ЭМИТЕНТОВ
+'==========================================================
+
 Private Sub FillSearchList(ByVal searchText As String)
 
     Dim i As Long
@@ -236,6 +306,10 @@ Private Sub FillSearchList(ByVal searchText As String)
     IsLoadingSearch = True
 
     Me.ListBox2.Clear
+
+    '------------------------------------------------------
+    ' Пустой поиск — показываем всех
+    '------------------------------------------------------
 
     If Len(searchText) = 0 Then
 
@@ -250,6 +324,18 @@ Private Sub FillSearchList(ByVal searchText As String)
         Exit Sub
 
     End If
+
+    '------------------------------------------------------
+    ' Поиск по вхождению
+    '
+    ' Например:
+    ' втб
+    '
+    ' найдёт:
+    ' Банк ВТБ
+    ' ВТБ Лизинг
+    ' и т.д.
+    '------------------------------------------------------
 
     For i = 0 To IssuerCount - 1
 
@@ -269,7 +355,7 @@ End Sub
 
 
 '==========================================================
-' ВЫБОР ЭМИТЕНТА
+' ВЫБОР ЭМИТЕНТА ИЗ LISTBOX2
 '==========================================================
 
 Private Sub ListBox2_Click()
@@ -305,7 +391,7 @@ End Sub
 
 
 '==========================================================
-' ПОРТФЕЛИ
+' ПРОВЕРКА ПОРТФЕЛЕЙ
 '==========================================================
 
 Private Function Portfolio1Selected() As Boolean
@@ -335,7 +421,7 @@ End Sub
 
 
 '==========================================================
-' ОСНОВНАЯ КНОПКА
+' ОСНОВНАЯ КНОПКА ОБРАБОТКИ
 '==========================================================
 
 Private Sub CommandButton1_Click()
@@ -378,7 +464,10 @@ Private Sub CommandButton1_Click()
 
     End If
 
-    ' Гарантируем количество колонок
+    '------------------------------------------------------
+    ' Очищаем результат
+    '------------------------------------------------------
+
     With Me.ListBox1
 
         .Clear
@@ -386,9 +475,9 @@ Private Sub CommandButton1_Click()
 
     End With
 
-    '----------------------------------------------
+    '------------------------------------------------------
     ' Портфель 1
-    '----------------------------------------------
+    '------------------------------------------------------
 
     If Portfolio1Selected() Then
 
@@ -396,15 +485,19 @@ Private Sub CommandButton1_Click()
 
     End If
 
-    '----------------------------------------------
+    '------------------------------------------------------
     ' Портфель 2
-    '----------------------------------------------
+    '------------------------------------------------------
 
     If Portfolio2Selected() Then
 
         BuildPortfolioRow issuer, 2
 
     End If
+
+    '------------------------------------------------------
+    ' Нет результата
+    '------------------------------------------------------
 
     If Me.ListBox1.ListCount = 0 Then
 
@@ -423,7 +516,13 @@ End Sub
 ' ПОСТРОЕНИЕ СТРОКИ ПОРТФЕЛЯ
 '
 ' ВАЖНО:
-' LimitExpiration здесь хранится отдельно.
+'
+' LimitExpiration и Comment:
+'
+' 1. читаются только из CLCRED;
+' 2. сохраняются в переменные;
+' 3. НЕ записываются сразу;
+' 4. записываются в ListBox только в самом конце.
 '==========================================================
 
 Private Sub BuildPortfolioRow( _
@@ -437,8 +536,16 @@ Private Sub BuildPortfolioRow( _
     Dim idx As Long
     Dim foundAnyData As Boolean
 
-    ' Переменная для даты экспирации
+    '------------------------------------------------------
+    ' Временные переменные для CLCRED
+    '------------------------------------------------------
+
     Dim expirationText As String
+    Dim commentText As String
+
+    '------------------------------------------------------
+    ' Определяем портфель
+    '------------------------------------------------------
 
     If portfolioNumber = 1 Then
 
@@ -457,12 +564,23 @@ Private Sub BuildPortfolioRow( _
     foundAnyData = False
 
     expirationText = ""
+    commentText = ""
 
     '======================================================
     ' CLCRED
     '
-    ' Здесь одновременно получаем дату,
-    ' но в ListBox её пока НЕ записываем.
+    ' Получаем:
+    ' Issuer
+    ' Zeus
+    ' Code
+    ' Rating
+    ' CLCRED Limit
+    ' CLCRED Exposure
+    ' LimitExpiration
+    ' Comment
+    '
+    ' Но LimitExpiration и Comment пока НЕ записываем
+    ' в ListBox.
     '======================================================
 
     If SheetExists(clcredSheet, SourceWB) Then
@@ -473,12 +591,13 @@ Private Sub BuildPortfolioRow( _
                 issuer, _
                 portfolioNumber, _
                 idx, _
-                expirationText)
+                expirationText, _
+                commentText)
 
     End If
 
     '======================================================
-    ' Если агрегированной строки CLCRED нет
+    ' Если CLCRED агрегированной строки нет
     '======================================================
 
     If Not foundAnyData Then
@@ -541,7 +660,7 @@ Private Sub BuildPortfolioRow( _
     End If
 
     '======================================================
-    ' Заполняем отсутствующие базовые данные
+    ' ДОПОЛНЯЕМ БАЗОВЫЕ ДАННЫЕ
     '======================================================
 
     If SheetExists("FPL", SourceWB) Then
@@ -575,33 +694,28 @@ Private Sub BuildPortfolioRow( _
     End If
 
     '======================================================
-    ' ВОТ ЗДЕСЬ — САМОЕ ГЛАВНОЕ
+    ' САМОЕ ПОСЛЕДНЕЕ ДЕЙСТВИЕ
     '
-    ' Только после полной обработки строки
-    ' подставляем LimitExpiration.
+    ' Только теперь записываем:
+    '
+    ' 13 = LimitExpiration
+    ' 14 = Comment
     '======================================================
 
-    If Len(expirationText) > 0 Then
+    Me.ListBox1.Column(13, idx) = _
+        CStr(expirationText)
 
-        Me.ListBox1.Column(13, idx) = _
-            CStr(expirationText)
-
-    Else
-
-        Me.ListBox1.Column(13, idx) = ""
-
-    End If
+    Me.ListBox1.Column(14, idx) = _
+        CStr(commentText)
 
 End Sub
 
 
 '==========================================================
-' CLCRED
+' ПОИСК АГРЕГИРОВАННОЙ СТРОКИ CLCRED
 '
-' Создаём строку ListBox.
-'
-' LimitExpiration НЕ записываем сюда.
-' Только возвращаем её через ByRef expirationText.
+' LimitExpiration и Comment только считываются.
+' В ListBox они здесь НЕ записываются.
 '==========================================================
 
 Private Function FindAndBuildBaseRow( _
@@ -609,7 +723,8 @@ Private Function FindAndBuildBaseRow( _
                     ByVal issuer As String, _
                     ByVal portfolioNumber As Long, _
                     ByRef idx As Long, _
-                    ByRef expirationText As String) As Boolean
+                    ByRef expirationText As String, _
+                    ByRef commentText As String) As Boolean
 
     Dim ws As Worksheet
 
@@ -634,12 +749,13 @@ Private Function FindAndBuildBaseRow( _
     FindAndBuildBaseRow = False
 
     expirationText = ""
+    commentText = ""
 
     Set ws = SourceWB.Worksheets(sheetName)
 
-    '------------------------------------------------------
-    ' Колонки
-    '------------------------------------------------------
+    '======================================================
+    ' Определяем колонки
+    '======================================================
 
     issuerCol = GetHeaderColumn(ws, "Issuer")
 
@@ -647,16 +763,28 @@ Private Function FindAndBuildBaseRow( _
     isinCol = GetHeaderColumn(ws, "ISIN")
     tickerCol = GetHeaderColumn(ws, "ticker")
 
+    '------------------------------------------------------
+    ' ZeusCode / Zeus
+    '------------------------------------------------------
+
     zeusCol = GetHeaderColumn(ws, "ZeusCode")
 
     If zeusCol = 0 Then
+
         zeusCol = GetHeaderColumn(ws, "Zeus")
+
     End If
+
+    '------------------------------------------------------
+    ' Code / IssuerCode
+    '------------------------------------------------------
 
     codeCol = GetHeaderColumn(ws, "Code")
 
     If codeCol = 0 Then
+
         codeCol = GetHeaderColumn(ws, "IssuerCode")
+
     End If
 
     ratingCol = GetHeaderColumn(ws, "Rating")
@@ -665,14 +793,14 @@ Private Function FindAndBuildBaseRow( _
     exposureCol = GetHeaderColumn(ws, "Exposure")
 
     '------------------------------------------------------
-    ' LimitExpiration ищем ТОЛЬКО здесь,
-    ' то есть на CLCRED1 / CLCRED2.
+    ' Только CLCRED
     '------------------------------------------------------
 
     expirationCol = _
         GetHeaderColumn(ws, "LimitExpiration")
 
-    commentCol = GetHeaderColumn(ws, "Comment")
+    commentCol = _
+        GetHeaderColumn(ws, "Comment")
 
     If issuerCol = 0 Then Exit Function
 
@@ -681,6 +809,10 @@ Private Function FindAndBuildBaseRow( _
 
     '======================================================
     ' Ищем агрегированную строку
+    '
+    ' Asset = пусто
+    ' ISIN = пусто
+    ' ticker = пусто
     '======================================================
 
     For r = 2 To lastRow
@@ -694,9 +826,9 @@ Private Function FindAndBuildBaseRow( _
                And IsEmptyValue(ws, r, isinCol) _
                And IsEmptyValue(ws, r, tickerCol) Then
 
-                '------------------------------------------
-                ' Создаём строку
-                '------------------------------------------
+                '==================================================
+                ' Создаём строку ListBox
+                '==================================================
 
                 Me.ListBox1.AddItem
 
@@ -705,64 +837,64 @@ Private Function FindAndBuildBaseRow( _
                 If idx < 0 Then Exit Function
 
                 If Me.ListBox1.ColumnCount < 15 Then
+
                     Me.ListBox1.ColumnCount = 15
+
                 End If
 
-                '------------------------------------------
+                '==================================================
                 ' Issuer
-                '------------------------------------------
+                '==================================================
 
                 Me.ListBox1.Column(0, idx) = _
                     GetCellValue(ws, r, issuerCol)
 
-                '------------------------------------------
-                ' Zeus
-                '------------------------------------------
+                '==================================================
+                ' ZeusCode / Zeus
+                '==================================================
 
                 Me.ListBox1.Column(1, idx) = _
                     GetCellValue(ws, r, zeusCol)
 
-                '------------------------------------------
-                ' Code
-                '------------------------------------------
+                '==================================================
+                ' Code / IssuerCode
+                '==================================================
 
                 Me.ListBox1.Column(2, idx) = _
                     GetCellValue(ws, r, codeCol)
 
-                '------------------------------------------
+                '==================================================
                 ' Rating
-                '------------------------------------------
+                '==================================================
 
                 Me.ListBox1.Column(3, idx) = _
                     GetCellValue(ws, r, ratingCol)
 
-                '------------------------------------------
+                '==================================================
                 ' Портфель
-                '------------------------------------------
+                '==================================================
 
                 Me.ListBox1.Column(4, idx) = _
                     "Портфель " & portfolioNumber
 
-                '------------------------------------------
+                '==================================================
                 ' CLCRED Limit
-                '------------------------------------------
+                '==================================================
 
                 Me.ListBox1.Column(5, idx) = _
                     GetCellValue(ws, r, limitCol)
 
-                '------------------------------------------
+                '==================================================
                 ' CLCRED Exposure
-                '------------------------------------------
+                '==================================================
 
                 Me.ListBox1.Column(6, idx) = _
                     GetCellValue(ws, r, exposureCol)
 
                 '==================================================
-                ' ВАЖНО:
+                ' LimitExpiration
                 '
-                ' LimitExpiration пока НЕ трогаем.
-                '
-                ' Только получаем его в отдельную переменную.
+                ' ТОЛЬКО ЧИТАЕМ В ПЕРЕМЕННУЮ
                 '==================================================
 
                 expirationText = _
@@ -771,12 +903,26 @@ Private Function FindAndBuildBaseRow( _
                         r, _
                         expirationCol)
 
-                '------------------------------------------
+                '==================================================
                 ' Comment
-                '------------------------------------------
+                '
+                ' ТОЛЬКО ЧИТАЕМ В ПЕРЕМЕННУЮ
+                '==================================================
 
-                Me.ListBox1.Column(14, idx) = _
-                    GetCellValue(ws, r, commentCol)
+                commentText = _
+                    ReadCommentFromCLCRED( _
+                        ws, _
+                        r, _
+                        commentCol)
+
+                '--------------------------------------------------
+                ' ВАЖНО:
+                '
+                ' Здесь НЕТ:
+                '
+                ' ListBox1.Column(13,...)
+                ' ListBox1.Column(14,...)
+                '--------------------------------------------------
 
                 FindAndBuildBaseRow = True
 
@@ -792,11 +938,17 @@ End Function
 
 
 '==========================================================
-' ЧТЕНИЕ LIMIT EXPIRATION
+' ЧТЕНИЕ LimitExpiration
 '
-' ЭТА ФУНКЦИЯ ВЫЗЫВАЕТСЯ ТОЛЬКО ИЗ CLCRED.
+' ИСПОЛЬЗУЕТСЯ ТОЛЬКО ДЛЯ CLCRED
 '
-' Возвращает ТОЛЬКО STRING.
+' Возвращает строку:
+'
+' ДД/ММ/ГГГГ
+'
+' Например:
+'
+' 31/12/2026
 '==========================================================
 
 Private Function ReadExpirationFromCLCRED( _
@@ -816,7 +968,7 @@ Private Function ReadExpirationFromCLCRED( _
     value = ws.Cells(rowNum, expirationCol).Value
 
     '------------------------------------------------------
-    ' Пусто
+    ' Пустое значение
     '------------------------------------------------------
 
     If IsError(value) Then Exit Function
@@ -828,7 +980,7 @@ Private Function ReadExpirationFromCLCRED( _
     If Len(Trim(CStr(value))) = 0 Then Exit Function
 
     '------------------------------------------------------
-    ' Если Excel распознаёт значение как дату
+    ' Нормальная дата Excel
     '------------------------------------------------------
 
     If IsDate(value) Then
@@ -880,7 +1032,54 @@ End Function
 
 
 '==========================================================
+' ЧТЕНИЕ COMMENT
+'
+' ИСПОЛЬЗУЕТСЯ ТОЛЬКО ДЛЯ CLCRED
+'
+' Возвращает обычную строку.
+'==========================================================
+
+Private Function ReadCommentFromCLCRED( _
+                    ByVal ws As Worksheet, _
+                    ByVal rowNum As Long, _
+                    ByVal commentCol As Long) As String
+
+    Dim value As Variant
+
+    ReadCommentFromCLCRED = ""
+
+    If commentCol = 0 Then Exit Function
+
+    On Error GoTo ExitFunction
+
+    value = ws.Cells(rowNum, commentCol).Value
+
+    If IsError(value) Then Exit Function
+
+    If IsEmpty(value) Then Exit Function
+
+    If IsNull(value) Then Exit Function
+
+    If Len(Trim(CStr(value))) = 0 Then Exit Function
+
+    ReadCommentFromCLCRED = _
+        CStr(value)
+
+    Exit Function
+
+ExitFunction:
+
+    ReadCommentFromCLCRED = ""
+
+    On Error GoTo 0
+
+End Function
+
+
+'==========================================================
 ' LIMIT / EXPOSURE
+'
+' FPL / HML / DLL_MML
 '==========================================================
 
 Private Sub FillLimitExposure( _
@@ -926,6 +1125,10 @@ Private Sub FillLimitExposure( _
 
     If limitCol = 0 And exposureCol = 0 Then Exit Sub
 
+    '------------------------------------------------------
+    ' Для FPL/HML нужен LimitGroup
+    '------------------------------------------------------
+
     If Len(requiredLimitGroup) > 0 Then
 
         If limitGroupCol = 0 Then Exit Sub
@@ -942,19 +1145,30 @@ Private Sub FillLimitExposure( _
                 issuer, _
                 vbTextCompare) = 0 Then
 
+            '--------------------------------------------------
+            ' Проверяем LimitGroup
+            '--------------------------------------------------
+
             If Len(requiredLimitGroup) = 0 _
                Or StrComp( _
-                    Trim(GetCellValue(ws, r, limitGroupCol)), _
+                    Trim(GetCellValue( _
+                        ws, _
+                        r, _
+                        limitGroupCol)), _
                     requiredLimitGroup, _
                     vbTextCompare) = 0 Then
+
+                '--------------------------------------------------
+                ' Ищем агрегированную строку
+                '--------------------------------------------------
 
                 If IsEmptyValue(ws, r, assetCol) _
                    And IsEmptyValue(ws, r, isinCol) _
                    And IsEmptyValue(ws, r, tickerCol) Then
 
-                    '------------------------------------------
+                    '----------------------------------------------
                     ' Limit
-                    '------------------------------------------
+                    '----------------------------------------------
 
                     If limitCol > 0 Then
 
@@ -965,9 +1179,9 @@ Private Sub FillLimitExposure( _
 
                     End If
 
-                    '------------------------------------------
+                    '----------------------------------------------
                     ' Exposure
-                    '------------------------------------------
+                    '----------------------------------------------
 
                     If exposureCol > 0 Then
 
@@ -992,7 +1206,7 @@ End Sub
 
 
 '==========================================================
-' ЗАПОЛНЕНИЕ БАЗОВЫХ ДАННЫХ
+' ЗАПОЛНЕНИЕ БАЗОВЫХ ДАННЫХ, ЕСЛИ ИХ НЕТ В CLCRED
 '==========================================================
 
 Private Sub FillBaseDataIfEmpty( _
@@ -1032,16 +1246,28 @@ Private Sub FillBaseDataIfEmpty( _
     isinCol = GetHeaderColumn(ws, "ISIN")
     tickerCol = GetHeaderColumn(ws, "ticker")
 
+    '------------------------------------------------------
+    ' ZeusCode / Zeus
+    '------------------------------------------------------
+
     zeusCol = GetHeaderColumn(ws, "ZeusCode")
 
     If zeusCol = 0 Then
+
         zeusCol = GetHeaderColumn(ws, "Zeus")
+
     End If
+
+    '------------------------------------------------------
+    ' Code / IssuerCode
+    '------------------------------------------------------
 
     codeCol = GetHeaderColumn(ws, "Code")
 
     If codeCol = 0 Then
+
         codeCol = GetHeaderColumn(ws, "IssuerCode")
+
     End If
 
     ratingCol = GetHeaderColumn(ws, "Rating")
@@ -1056,12 +1282,23 @@ Private Sub FillBaseDataIfEmpty( _
                 issuer, _
                 vbTextCompare) = 0 Then
 
+            '--------------------------------------------------
+            ' LimitGroup
+            '--------------------------------------------------
+
             If Len(requiredLimitGroup) = 0 _
                Or limitGroupCol = 0 _
                Or StrComp( _
-                    Trim(GetCellValue(ws, r, limitGroupCol)), _
+                    Trim(GetCellValue( _
+                        ws, _
+                        r, _
+                        limitGroupCol)), _
                     requiredLimitGroup, _
                     vbTextCompare) = 0 Then
+
+                '--------------------------------------------------
+                ' Агрегированная строка
+                '--------------------------------------------------
 
                 If IsEmptyValue(ws, r, assetCol) _
                    And IsEmptyValue(ws, r, isinCol) _
@@ -1072,7 +1309,9 @@ Private Sub FillBaseDataIfEmpty( _
                     '------------------------------------------
 
                     If Len(Trim( _
-                        GetListBoxValue(0, listIndex))) = 0 Then
+                        GetListBoxValue( _
+                            0, _
+                            listIndex))) = 0 Then
 
                         Me.ListBox1.Column(0, listIndex) = _
                             GetCellValue(ws, r, issuerCol)
@@ -1084,7 +1323,9 @@ Private Sub FillBaseDataIfEmpty( _
                     '------------------------------------------
 
                     If Len(Trim( _
-                        GetListBoxValue(1, listIndex))) = 0 Then
+                        GetListBoxValue( _
+                            1, _
+                            listIndex))) = 0 Then
 
                         Me.ListBox1.Column(1, listIndex) = _
                             GetCellValue(ws, r, zeusCol)
@@ -1096,7 +1337,9 @@ Private Sub FillBaseDataIfEmpty( _
                     '------------------------------------------
 
                     If Len(Trim( _
-                        GetListBoxValue(2, listIndex))) = 0 Then
+                        GetListBoxValue( _
+                            2, _
+                            listIndex))) = 0 Then
 
                         Me.ListBox1.Column(2, listIndex) = _
                             GetCellValue(ws, r, codeCol)
@@ -1108,7 +1351,9 @@ Private Sub FillBaseDataIfEmpty( _
                     '------------------------------------------
 
                     If Len(Trim( _
-                        GetListBoxValue(3, listIndex))) = 0 Then
+                        GetListBoxValue( _
+                            3, _
+                            listIndex))) = 0 Then
 
                         Me.ListBox1.Column(3, listIndex) = _
                             GetCellValue(ws, r, ratingCol)
@@ -1129,7 +1374,7 @@ End Sub
 
 
 '==========================================================
-' ЧТЕНИЕ ЗНАЧЕНИЯ ИЗ LISTBOX
+' БЕЗОПАСНОЕ ЧТЕНИЕ ИЗ LISTBOX
 '==========================================================
 
 Private Function GetListBoxValue( _
@@ -1153,7 +1398,15 @@ End Function
 
 
 '==========================================================
-' ПРОВЕРКА ПУСТОЙ ЯЧЕЙКИ
+' ПРОВЕРКА ПУСТОГО ЗНАЧЕНИЯ
+'
+' Пустыми считаются:
+'
+' - реально пустая ячейка
+' - формула ""
+' - пробелы
+' - ошибка
+' - отсутствующая колонка
 '==========================================================
 
 Private Function IsEmptyValue( _
@@ -1166,6 +1419,8 @@ Private Function IsEmptyValue( _
     IsEmptyValue = True
 
     If colNum = 0 Then Exit Function
+
+    On Error GoTo ExitFunction
 
     value = ws.Cells(rowNum, colNum).Value
 
@@ -1181,11 +1436,13 @@ Private Function IsEmptyValue( _
 
     End If
 
+ExitFunction:
+
 End Function
 
 
 '==========================================================
-' ЧТЕНИЕ ЯЧЕЙКИ КАК СТРОКИ
+' БЕЗОПАСНОЕ ЧТЕНИЕ ЯЧЕЙКИ КАК STRING
 '==========================================================
 
 Private Function GetCellValue( _
@@ -1222,6 +1479,8 @@ End Function
 
 '==========================================================
 ' ПОИСК КОЛОНКИ ПО ЗАГОЛОВКУ
+'
+' Поиск нечувствителен к регистру.
 '==========================================================
 
 Private Function GetHeaderColumn( _
@@ -1230,6 +1489,7 @@ Private Function GetHeaderColumn( _
 
     Dim lastCol As Long
     Dim c As Long
+
     Dim currentHeader As String
 
     GetHeaderColumn = 0
@@ -1292,7 +1552,7 @@ End Function
 
 
 '==========================================================
-' ЗАКРЫТИЕ
+' ЗАКРЫТИЕ USERFORM
 '==========================================================
 
 Private Sub UserForm_Terminate()
