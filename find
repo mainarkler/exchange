@@ -125,37 +125,61 @@ End Sub
 '==========================================================
 ' ЗАГРУЗКА ЭМИТЕНТОВ
 '==========================================================
-Private Sub LoadIssuers()
-    Dim dict As Object
-    Dim ws As Worksheet
-    Dim key As Variant
-    Dim i As Long
-    Set dict = CreateObject("Scripting.Dictionary")
-    dict.CompareMode = vbTextCompare
-    IssuerCount = 0
-    Erase Issuers
-    If SheetExists("CLCRED1", SourceWB) Then
-        Set ws = SourceWB.Worksheets("CLCRED1")
-        AddIssuersToDictionary ws, dict
+Private Sub CommandButton2_Click()
+    Dim filePath As String
+    Dim initialFolder As String
+    Dim fd As FileDialog
+    initialFolder = "\\am.ru\am_commons\App\Zeus\Issuers"
+    On Error GoTo ErrorHandler
+    Set fd = Application.FileDialog(msoFileDialogFilePicker)
+    With fd
+        .Title = "Выберите файл с данными"
+        .AllowMultiSelect = False
+        .InitialFileName = initialFolder & "\"
+        .Filters.Clear
+        .Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
+        If .Show <> -1 Then
+            DebugLog "Выбор файла отменен."
+            Exit Sub
+        End If
+        filePath = .SelectedItems(1)
+    End With
+    Application.ScreenUpdating = False
+    If Not SourceWB Is Nothing Then
+        DebugLog "Закрываем предыдущий файл: " & SourceWB.Name
+        If SourceWB.Name <> ThisWorkbook.Name Then
+            SourceWB.Close SaveChanges:=False
+        End If
     End If
-    If SheetExists("CLCRED2", SourceWB) Then
-        Set ws = SourceWB.Worksheets("CLCRED2")
-        AddIssuersToDictionary ws, dict
+    Set SourceWB = Nothing
+    DebugLog "Открываем файл: " & filePath
+    Set SourceWB = Workbooks.Open(Filename:=filePath, ReadOnly:=True)
+    If SourceWB.Windows.Count > 0 Then
+        SourceWB.Windows(1).Visible = False
     End If
-    If dict.Count = 0 Then
-        Me.ListBox2.Clear
-        DebugLog "Эмитенты не найдены."
-        Exit Sub
-    End If
-    ReDim Issuers(0 To dict.Count - 1)
-    i = 0
-    For Each key In dict.Keys
-        Issuers(i) = CStr(key)
-        i = i + 1
-    Next key
-    IssuerCount = dict.Count
-    DebugLog "Загружено уникальных эмитентов: " & IssuerCount
-    FillSearchList ""
+    LoadIssuers
+    SelectedIssuers.RemoveAll
+    PortfolioSettings.RemoveAll
+    ActiveIssuer = ""
+    Me.ListBox3.Clear
+    Me.ListBox1.Clear
+    Me.Портфель_1.Value = False
+    Me.Портфель_2.Value = False
+    Application.ScreenUpdating = True
+    MsgBox "Файл успешно загружен." & vbCrLf & vbCrLf & _
+           "Уникальных эмитентов: " & IssuerCount, _
+           vbInformation, "Готово"
+    Exit Sub
+ErrorHandler:
+    Application.ScreenUpdating = True
+    DebugLog "========================================"
+    DebugLog "ОШИБКА ОТКРЫТИЯ ФАЙЛА"
+    DebugLog "Err.Number = " & Err.Number
+    DebugLog "Err.Description = " & Err.Description
+    DebugLog "========================================"
+    MsgBox "Ошибка при открытии файла:" & vbCrLf & _
+           Err.Number & " - " & Err.Description, _
+           vbCritical, "Ошибка"
 End Sub
 '==========================================================
 ' ДОБАВЛЕНИЕ ISSUER В DICTIONARY
