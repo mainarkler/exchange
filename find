@@ -68,6 +68,7 @@ Private Sub UserForm_Initialize()
     DebugLog "========================================"
     DebugLog "USERFORM INITIALIZED"
     DebugLog "========================================"
+    StartListBoxMouseWheel Me
 End Sub
 '==========================================================
 ' ВЫБОР ФАЙЛА
@@ -368,11 +369,12 @@ End Sub
 ' НАЗНАЧЕНИЕ ПОРТФЕЛЯ
 '
 ' ВАЖНО:
-' Применяется ТОЛЬКО к тем строкам ListBox3,
-' которые выделены в момент нажатия чекбокса.
+' Меняются ТОЛЬКО строки ListBox3,
+' выделенные в момент нажатия чекбокса.
 '
+' ListBox3 НЕ очищается.
 ' ListBox3 НЕ пересоздаётся.
-' Поэтому выделение НЕ меняется.
+' Выделение НЕ меняется.
 '==========================================================
 Private Sub ApplyPortfolioToSelectedIssuers(ByVal portfolioNumber As Long)
     Dim i As Long
@@ -432,8 +434,7 @@ End Sub
 '==========================================================
 ' ОБНОВЛЕНИЕ LISTBOX3
 '
-' Используется при добавлении/удалении эмитентов.
-' При нажатии чекбокса эта процедура НЕ вызывается.
+' Вызывается только при изменении списка SelectedIssuers.
 '==========================================================
 Private Sub UpdateSelectedIssuerList()
     Dim keys As Variant
@@ -928,6 +929,7 @@ End Sub
 '==========================================================
 Private Sub UserForm_Terminate()
     On Error Resume Next
+    StopListBoxMouseWheel
     DebugLog "Закрытие UserForm."
     If Not SourceWB Is Nothing Then
         If SourceWB.Name <> ThisWorkbook.Name Then
