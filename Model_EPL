@@ -400,21 +400,7 @@ ErrorHandler:
     On Error GoTo 0
     Err.Raise vbObjectError + 1200, "BuildLimitRequest", "Ошибка построения Limit_Request: " & errorNumber & " - " & errorDescription
 End Sub
-ErrorHandler:
-    Dim errorNumber As Long
-    Dim errorDescription As String
-    errorNumber = Err.Number
-    errorDescription = Err.Description
-    On Error Resume Next
-    If Not sourceWB Is Nothing Then
-        sourceWB.Close SaveChanges:=False
-    End If
-    Application.ScreenUpdating = oldScreenUpdating
-    Application.EnableEvents = oldEnableEvents
-    Application.Calculation = oldCalculation
-    On Error GoTo 0
-    Err.Raise vbObjectError + 1200, "BuildLimitRequest", "Ошибка построения Limit_Request: " & errorNumber & " - " & errorDescription
-End Sub
+
 '==========================================================
 ' ПОИСК ISIN В EPL
 '==========================================================
