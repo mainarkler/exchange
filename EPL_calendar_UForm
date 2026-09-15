@@ -1,61 +1,18 @@
-```vb
 Option Explicit
-
-
 Private Sub UserForm_Initialize()
-
     Me.Caption = "Календарь лимитов EPL"
-
     Me.lblTitle.Caption = "КАЛЕНДАРЬ ЛИМИТОВ EPL"
-
     Me.cmdLoadCalendar.Caption = "Загрузить календарь"
-
     Me.cmdBuildReport.Caption = "Построить шаблон отчета с данными"
-
-    Me.lblStatus.Caption = "Статус: готово"
-
 End Sub
-
-
 Private Sub cmdLoadCalendar_Click()
-
     On Error GoTo ErrorHandler
-
-    Me.lblStatus.Caption = "Статус: выбор файла..."
-    Me.Repaint
-
     BuildCalendar
 
-    Me.lblStatus.Caption = "Статус: календарь построен"
-    Me.Repaint
-
-    MsgBox _
-        "Календарь успешно построен." & vbCrLf & vbCrLf & _
-        "Результат находится на листе 'Календарь'.", _
-        vbInformation, _
-        "Готово"
-
     Exit Sub
-
 ErrorHandler:
 
-    Me.lblStatus.Caption = "Статус: ошибка"
-
-    MsgBox _
-        "Не удалось построить календарь." & vbCrLf & vbCrLf & _
-        "Ошибка " & Err.Number & ": " & Err.Description, _
-        vbCritical, _
-        "Ошибка"
-
 End Sub
-
-
 Private Sub cmdBuildReport_Click()
 
-    MsgBox _
-        "Функция построения шаблона отчета пока находится в разработке.", _
-        vbInformation, _
-        "В разработке"
-
 End Sub
-```
