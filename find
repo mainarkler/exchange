@@ -1,4 +1,7 @@
 Option Explicit
+'==========================================================
+' ÍÀÑÒÐÎÉÊÈ ÐÅÇÓËÜÒÀÒÀ
+'==========================================================
 Private Const OUTPUT_COLUMNS As Long = 15
 Private Const COL_ISSUER As Long = 0
 Private Const COL_ZEUS As Long = 1
@@ -15,15 +18,21 @@ Private Const COL_DLL_LIMIT As Long = 11
 Private Const COL_DLL_EXPOSURE As Long = 12
 Private Const COL_EXPIRATION As Long = 13
 Private Const COL_COMMENT As Long = 14
+'==========================================================
+' ÎÑÍÎÂÍÛÅ ÏÅÐÅÌÅÍÍÛÅ
+'==========================================================
 Private SourceWB As Workbook
 Private Issuers() As String
 Private IssuerCount As Long
 Private SelectedIssuers As Object
 Private PortfolioSettings As Object
-Private OutputRows As Collection
 Private ActiveIssuer As String
 Private IsLoadingSearch As Boolean
 Private IsLoadingPortfolio As Boolean
+Private OutputRows As Collection
+'==========================================================
+' INITIALIZE
+'==========================================================
 Private Sub UserForm_Initialize()
     With Me.ComboBox1
         .Clear
@@ -61,6 +70,9 @@ Private Sub UserForm_Initialize()
     DebugLog "========================================"
     StartListBoxMouseWheel Me
 End Sub
+'==========================================================
+' ÂÛÁÎÐ ÔÀÉËÀ
+'==========================================================
 Private Sub CommandButton2_Click()
     Dim filePath As String
     Dim initialFolder As String
@@ -69,693 +81,922 @@ Private Sub CommandButton2_Click()
     On Error GoTo ErrorHandler
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
-        .Title = "Выберите файл с данными"
+        .Title = "Âûáåðèòå ôàéë ñ äàííûìè"
         .AllowMultiSelect = False
         .InitialFileName = initialFolder & "\"
         .Filters.Clear
         .Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
         If .Show <> -1 Then
-            DebugLog "Выбор файла отменен."
+            DebugLog "Âûáîð ôàéëà îòìåíåí."
             Exit Sub
         End If
         filePath = .SelectedItems(1)
     End With
     Application.ScreenUpdating = False
     If Not SourceWB Is Nothing Then
-        DebugLog "Закрываем предыдущий файл: " & SourceWB.Name
+        DebugLog "Çàêðûâàåì ïðåäûäóùèé ôàéë: " & SourceWB.Name
         If SourceWB.Name <> ThisWorkbook.Name Then
             SourceWB.Close SaveChanges:=False
         End If
     End If
     Set SourceWB = Nothing
-    DebugLog "Открываем файл: " & filePath
+    DebugLog "Îòêðûâàåì ôàéë: " & filePath
     Set SourceWB = Workbooks.Open(Filename:=filePath, ReadOnly:=True)
     If SourceWB.Windows.Count > 0 Then
         SourceWB.Windows(1).Visible = False
     End If
     LoadIssuers
-    If Not SelectedIssuers Is Nothing Then SelectedIssuers.RemoveAll
-    If Not PortfolioSettings Is Nothing Then PortfolioSettings.RemoveAll
+    SelectedIssuers.RemoveAll
+    PortfolioSettings.RemoveAll
     ActiveIssuer = ""
     Me.ListBox3.Clear
     Me.ListBox1.Clear
-    Me.Портфель_1.Value = False
-    Me.Портфель_2.Value = False
+    Me.Ïîðòôåëü_1.value = False
+    Me.Ïîðòôåëü_2.value = False
     Application.ScreenUpdating = True
+    MsgBox "Ôàéë óñïåøíî çàãðóæåí." & vbCrLf & vbCrLf & _
+           "Óíèêàëüíûõ ýìèòåíòîâ: " & IssuerCount, _
+           vbInformation, "Ãîòîâî"
     Exit Sub
 ErrorHandler:
     Application.ScreenUpdating = True
     DebugLog "========================================"
-    DebugLog "ОШИБКА ОТКРЫТИЯ ФАЙЛА"
+    DebugLog "ÎØÈÁÊÀ ÎÒÊÐÛÒÈß ÔÀÉËÀ"
     DebugLog "Err.Number = " & Err.Number
     DebugLog "Err.Description = " & Err.Description
     DebugLog "========================================"
-    MsgBox "Ошибка при открытии файла:" & vbCrLf & _
+    MsgBox "Îøèáêà ïðè îòêðûòèè ôàéëà:" & vbCrLf & _
            Err.Number & " - " & Err.Description, _
-           vbCritical, "Ошибка"
+           vbCritical, "Îøèáêà"
 End Sub
+'==========================================================
+' ÇÀÃÐÓÇÊÀ ÝÌÈÒÅÍÒÎÂ
+'==========================================================
 Private Sub LoadIssuers()
-    Dim ws As Worksheet
     Dim dict As Object
-    Dim sheetName As Variant
-    Dim lastRow As Long
-    Dim r As Long
-    Dim issuer As String
-    On Error GoTo ErrorHandler
-    If SourceWB Is Nothing Then Exit Sub
+    Dim ws As Worksheet
+    Dim keys As Variant
+    Dim i As Long
     Set dict = CreateObject("Scripting.Dictionary")
     dict.CompareMode = vbTextCompare
-    For Each sheetName In Array("CL_CRED", "FPL", "HML", "DLL")
-        If SheetExists(SourceWB, CStr(sheetName)) Then
-            Set ws = SourceWB.Worksheets(CStr(sheetName))
-            lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
-            For r = 2 To lastRow
-                issuer = Trim$(CStr(GetCellValue(ws.Cells(r, 1))))
-                If Len(issuer) > 0 Then
-                    If Not IsAggregateRow(issuer) Then
-                        If Not dict.Exists(issuer) Then
-                            dict.Add issuer, issuer
-                        End If
-                    End If
-                End If
-            Next r
-        End If
-    Next sheetName
-    AddIssuersToDictionary dict
-    DebugLog "Загружено уникальных эмитентов: " & IssuerCount
-    Exit Sub
-ErrorHandler:
-    DebugLog "Ошибка LoadIssuers: " & Err.Number & " - " & Err.Description
-    MsgBox "Ошибка при загрузке списка эмитентов:" & vbCrLf & _
-           Err.Number & " - " & Err.Description, _
-           vbCritical, "Ошибка"
-End Sub
-Private Sub AddIssuersToDictionary(ByVal dict As Object)
-    Dim key As Variant
-    Dim i As Long
-    If dict Is Nothing Then Exit Sub
-    IssuerCount = dict.Count
+    IssuerCount = 0
     Erase Issuers
-    If IssuerCount = 0 Then Exit Sub
-    ReDim Issuers(1 To IssuerCount)
-    i = 0
-    For Each key In dict.Keys
-        i = i + 1
-        Issuers(i) = CStr(key)
-    Next key
-    If IssuerCount > 1 Then SortIssuers Issuers, LBound(Issuers), UBound(Issuers)
+    DebugLog "========================================"
+    DebugLog "ÍÀ×ÀËÎ ÇÀÃÐÓÇÊÈ ÝÌÈÒÅÍÒÎÂ"
+    DebugLog "========================================"
+    If SourceWB Is Nothing Then
+        DebugLog "SourceWB íå óñòàíîâëåí."
+        Exit Sub
+    End If
+    If SheetExists("CLCRED1", SourceWB) Then
+        Set ws = SourceWB.Worksheets("CLCRED1")
+        DebugLog "×èòàåì ýìèòåíòîâ èç CLCRED1"
+        AddIssuersToDictionary ws, dict
+    Else
+        DebugLog "Ëèñò CLCRED1 îòñóòñòâóåò."
+    End If
+    If SheetExists("CLCRED2", SourceWB) Then
+        Set ws = SourceWB.Worksheets("CLCRED2")
+        DebugLog "×èòàåì ýìèòåíòîâ èç CLCRED2"
+        AddIssuersToDictionary ws, dict
+    Else
+        DebugLog "Ëèñò CLCRED2 îòñóòñòâóåò."
+    End If
+    If dict.Count = 0 Then
+        Me.ListBox2.Clear
+        DebugLog "Ýìèòåíòû íå íàéäåíû."
+        Exit Sub
+    End If
+    keys = dict.keys
+    IssuerCount = dict.Count
+    ReDim Issuers(0 To IssuerCount - 1)
+    For i = 0 To IssuerCount - 1
+        Issuers(i) = CStr(keys(i))
+    Next i
+    IsLoadingSearch = True
+    Me.ComboBox1.value = ""
     Me.ListBox2.Clear
-    For i = 1 To IssuerCount
+    For i = 0 To IssuerCount - 1
         Me.ListBox2.AddItem Issuers(i)
     Next i
+    IsLoadingSearch = False
+    DebugLog "Çàãðóæåíî óíèêàëüíûõ ýìèòåíòîâ: " & IssuerCount
+    DebugLog "========================================"
 End Sub
-Private Sub SortIssuers(ByRef arr() As String, ByVal first As Long, ByVal last As Long)
-    Dim i As Long
-    Dim j As Long
-    Dim pivot As String
-    Dim temp As String
-    i = first
-    j = last
-    pivot = arr((first + last) \ 2)
-    Do While i <= j
-        Do While StrComp(arr(i), pivot, vbTextCompare) < 0
-            i = i + 1
-        Loop
-        Do While StrComp(arr(j), pivot, vbTextCompare) > 0
-            j = j - 1
-        Loop
-        If i <= j Then
-            temp = arr(i)
-            arr(i) = arr(j)
-            arr(j) = temp
-            i = i + 1
-            j = j - 1
+'==========================================================
+' ÄÎÁÀÂËÅÍÈÅ ISSUER Â DICTIONARY
+'==========================================================
+Private Sub AddIssuersToDictionary(ByVal ws As Worksheet, ByVal dict As Object)
+    Dim issuerCol As Long
+    Dim lastRow As Long
+    Dim data As Variant
+    Dim r As Long
+    Dim issuer As String
+    issuerCol = GetHeaderColumn(ws, "Issuer")
+    If issuerCol = 0 Then
+        DebugLog "Íà ëèñòå " & ws.Name & " êîëîíêà Issuer íå íàéäåíà."
+        Exit Sub
+    End If
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
+    If lastRow < 2 Then Exit Sub
+    data = ws.Range(ws.Cells(2, issuerCol), ws.Cells(lastRow, issuerCol)).Value2
+    If lastRow = 2 Then
+        If Not IsError(data) Then
+            issuer = Trim$(CStr(data))
+            If Len(issuer) > 0 Then
+                If Not dict.Exists(issuer) Then
+                    dict.Add issuer, issuer
+                End If
+            End If
         End If
-    Loop
-    If first < j Then SortIssuers arr, first, j
-    If i < last Then SortIssuers arr, i, last
+        Exit Sub
+    End If
+    For r = 1 To UBound(data, 1)
+        If Not IsError(data(r, 1)) Then
+            issuer = Trim$(CStr(data(r, 1)))
+            If Len(issuer) > 0 Then
+                If Not dict.Exists(issuer) Then
+                    dict.Add issuer, issuer
+                End If
+            End If
+        End If
+    Next r
 End Sub
+'==========================================================
+' ÏÎÈÑÊ ÝÌÈÒÅÍÒÀ
+'==========================================================
 Private Sub ComboBox1_Change()
+    Dim searchText As String
     If IsLoadingSearch Then Exit Sub
-    FillSearchList Trim$(Me.ComboBox1.Text)
+    searchText = Trim$(Me.ComboBox1.Text)
+    FillSearchList searchText
 End Sub
+'==========================================================
+' ÇÀÏÎËÍÅÍÈÅ LISTBOX2
+'==========================================================
 Private Sub FillSearchList(ByVal searchText As String)
     Dim i As Long
     Dim issuer As String
-    Dim wasSelected As Boolean
     IsLoadingSearch = True
     Me.ListBox2.Clear
-    If Len(searchText) = 0 Then
-        For i = 1 To IssuerCount
-            Me.ListBox2.AddItem Issuers(i)
-        Next i
-    Else
-        For i = 1 To IssuerCount
-            issuer = Issuers(i)
+    For i = 0 To IssuerCount - 1
+        issuer = Issuers(i)
+        If Len(searchText) = 0 Then
+            Me.ListBox2.AddItem issuer
+        Else
             If InStr(1, issuer, searchText, vbTextCompare) > 0 Then
                 Me.ListBox2.AddItem issuer
             End If
-        Next i
-    End If
+        End If
+    Next i
     RestoreSelectedIssuersInListBox2
     IsLoadingSearch = False
 End Sub
+'==========================================================
+' ÂÎÑÑÒÀÍÎÂËÅÍÈÅ ÂÛÁÎÐÀ Â LISTBOX2
+'==========================================================
 Private Sub RestoreSelectedIssuersInListBox2()
     Dim i As Long
     Dim issuer As String
     If SelectedIssuers Is Nothing Then Exit Sub
     For i = 0 To Me.ListBox2.ListCount - 1
-        issuer = CStr(Me.ListBox2.List(i, 0))
+        issuer = CStr(Me.ListBox2.List(i))
         If SelectedIssuers.Exists(issuer) Then
             Me.ListBox2.Selected(i) = True
         End If
     Next i
 End Sub
+'==========================================================
+' ÈÇÌÅÍÅÍÈÅ ÂÛÁÎÐÀ LISTBOX2
+'==========================================================
 Private Sub ListBox2_Change()
-    If IsLoadingSearch Then Exit Sub
     Dim i As Long
     Dim issuer As String
-    If SelectedIssuers Is Nothing Then Exit Sub
+    If IsLoadingSearch Then Exit Sub
+    If SelectedIssuers Is Nothing Then
+        Set SelectedIssuers = CreateObject("Scripting.Dictionary")
+        SelectedIssuers.CompareMode = vbTextCompare
+    End If
     For i = 0 To Me.ListBox2.ListCount - 1
-        issuer = CStr(Me.ListBox2.List(i, 0))
-        If Me.ListBox2.Selected(i) Then
-            If Not SelectedIssuers.Exists(issuer) Then
-                SelectedIssuers.Add issuer, issuer
-                If Not PortfolioSettings.Exists(issuer) Then
-                    PortfolioSettings.Add issuer, Array(False, False)
+        issuer = Trim$(CStr(Me.ListBox2.List(i)))
+        If Len(issuer) > 0 Then
+            If Me.ListBox2.Selected(i) Then
+                If Not SelectedIssuers.Exists(issuer) Then
+                    SelectedIssuers.Add issuer, True
                 End If
-            End If
-        Else
-            If SelectedIssuers.Exists(issuer) Then
-                SelectedIssuers.Remove issuer
-            End If
-            If PortfolioSettings.Exists(issuer) Then
-                PortfolioSettings.Remove issuer
+            Else
+                If SelectedIssuers.Exists(issuer) Then
+                    SelectedIssuers.Remove issuer
+                End If
             End If
         End If
     Next i
     UpdateSelectedIssuerList
 End Sub
+'==========================================================
+' ÊËÈÊ Â LISTBOX2
+'==========================================================
 Private Sub ListBox2_Click()
-    If IsLoadingSearch Then Exit Sub
-    Dim i As Long
+    Dim index As Long
     Dim issuer As String
-    If SelectedIssuers Is Nothing Then Exit Sub
-    For i = 0 To Me.ListBox2.ListCount - 1
-        issuer = CStr(Me.ListBox2.List(i, 0))
-        If Me.ListBox2.Selected(i) Then
-            If Not SelectedIssuers.Exists(issuer) Then
-                SelectedIssuers.Add issuer, issuer
-                If Not PortfolioSettings.Exists(issuer) Then
-                    PortfolioSettings.Add issuer, Array(False, False)
-                End If
-            End If
-        Else
-            If SelectedIssuers.Exists(issuer) Then
-                SelectedIssuers.Remove issuer
-            End If
-            If PortfolioSettings.Exists(issuer) Then
-                PortfolioSettings.Remove issuer
-            End If
-        End If
-    Next i
-    UpdateSelectedIssuerList
-End Sub
-Private Sub ListBox3_Change()
+    If IsLoadingSearch Then Exit Sub
+    index = Me.ListBox2.listIndex
+    If index < 0 Then Exit Sub
+    issuer = Trim$(CStr(Me.ListBox2.List(index)))
+    If Len(issuer) = 0 Then Exit Sub
+    ActiveIssuer = issuer
+    DebugLog "ActiveIssuer = [" & ActiveIssuer & "]"
     LoadPortfolioForSelectedIssuers
 End Sub
+'==========================================================
+' LISTBOX3
+'==========================================================
+Private Sub ListBox3_Change()
+    If IsLoadingPortfolio Then Exit Sub
+    LoadPortfolioForSelectedIssuers
+End Sub
+'==========================================================
+' CTRL+A Â LISTBOX3
+'==========================================================
 Private Sub ListBox3_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
-    If KeyCode = vbKeyDelete Then
-        Dim i As Long
-        Dim issuer As String
-        For i = Me.ListBox3.ListCount - 1 To 0 Step -1
-            If Me.ListBox3.Selected(i) Then
-                issuer = CStr(Me.ListBox3.List(i, 0))
-                If Not SelectedIssuers Is Nothing Then
-                    If SelectedIssuers.Exists(issuer) Then SelectedIssuers.Remove issuer
-                End If
-                If Not PortfolioSettings Is Nothing Then
-                    If PortfolioSettings.Exists(issuer) Then PortfolioSettings.Remove issuer
-                End If
-                Me.ListBox3.RemoveItem i
-            End If
+    Dim i As Long
+    If KeyCode = 65 And (Shift And 2) <> 0 Then
+        IsLoadingPortfolio = True
+        For i = 0 To Me.ListBox3.ListCount - 1
+            Me.ListBox3.Selected(i) = True
         Next i
-        RestoreListBox3Selection
+        IsLoadingPortfolio = False
+        LoadPortfolioForSelectedIssuers
+        KeyCode = 0
     End If
 End Sub
+'==========================================================
+' ÇÀÃÐÓÇÊÀ ÏÎÐÒÔÅËÅÉ ÄËß ÂÛÄÅËÅÍÍÛÕ ÝÌÈÒÅÍÒÎÂ
+'==========================================================
 Private Sub LoadPortfolioForSelectedIssuers()
     Dim i As Long
     Dim issuer As String
+    Dim selectedCount As Long
+    Dim allP1 As Boolean
+    Dim allP2 As Boolean
     Dim settings As Variant
-    Dim p1 As Boolean
-    Dim p2 As Boolean
-    If IsLoadingPortfolio Then Exit Sub
-    If PortfolioSettings Is Nothing Then Exit Sub
-    IsLoadingPortfolio = True
-    Me.Портфель_1.Value = False
-    Me.Портфель_2.Value = False
+    If SelectedIssuers Is Nothing Then Exit Sub
+    selectedCount = 0
+    allP1 = True
+    allP2 = True
     For i = 0 To Me.ListBox3.ListCount - 1
         If Me.ListBox3.Selected(i) Then
+            selectedCount = selectedCount + 1
             issuer = CStr(Me.ListBox3.List(i, 0))
             If PortfolioSettings.Exists(issuer) Then
                 settings = PortfolioSettings(issuer)
-                p1 = p1 Or CBool(settings(0))
-                p2 = p2 Or CBool(settings(1))
+                If Not CBool(settings(0)) Then
+                    allP1 = False
+                End If
+                If Not CBool(settings(1)) Then
+                    allP2 = False
+                End If
+            Else
+                allP1 = False
+                allP2 = False
             End If
         End If
     Next i
-    Me.Портфель_1.Value = p1
-    Me.Портфель_2.Value = p2
+    If selectedCount = 0 Then
+        ActiveIssuer = ""
+        IsLoadingPortfolio = True
+        Me.Ïîðòôåëü_1.value = False
+        Me.Ïîðòôåëü_2.value = False
+        IsLoadingPortfolio = False
+        Exit Sub
+    End If
+    If selectedCount = 1 Then
+        For i = 0 To Me.ListBox3.ListCount - 1
+            If Me.ListBox3.Selected(i) Then
+                ActiveIssuer = CStr(Me.ListBox3.List(i, 0))
+                Exit For
+            End If
+        Next i
+    Else
+        ActiveIssuer = ""
+    End If
+    IsLoadingPortfolio = True
+    Me.Ïîðòôåëü_1.value = allP1
+    Me.Ïîðòôåëü_2.value = allP2
     IsLoadingPortfolio = False
 End Sub
-Private Sub Портфель_1_Click()
+'==========================================================
+' ÏÎÐÒÔÅËÜ 1
+'==========================================================
+Private Sub Ïîðòôåëü_1_Click()
     If IsLoadingPortfolio Then Exit Sub
-    ApplyPortfolioToSelectedIssuers 1, Me.Портфель_1.Value
+    ApplyPortfolioToSelectedIssuers 1
 End Sub
-Private Sub Портфель_2_Click()
+'==========================================================
+' ÏÎÐÒÔÅËÜ 2
+'==========================================================
+Private Sub Ïîðòôåëü_2_Click()
     If IsLoadingPortfolio Then Exit Sub
-    ApplyPortfolioToSelectedIssuers 2, Me.Портфель_2.Value
+    ApplyPortfolioToSelectedIssuers 2
 End Sub
-Private Sub ApplyPortfolioToSelectedIssuers(ByVal portfolioNumber As Long, ByVal enabled As Boolean)
+'==========================================================
+' ÍÀÇÍÀ×ÅÍÈÅ ÏÎÐÒÔÅËß
+'==========================================================
+Private Sub ApplyPortfolioToSelectedIssuers(ByVal portfolioNumber As Long)
     Dim i As Long
     Dim issuer As String
+    Dim selectedCount As Long
     Dim settings As Variant
-    If PortfolioSettings Is Nothing Then Exit Sub
+    Dim newSettings(0 To 1) As Boolean
+    Dim checkboxValue As Boolean
+    If portfolioNumber = 1 Then
+        checkboxValue = (Me.Ïîðòôåëü_1.value = True)
+    Else
+        checkboxValue = (Me.Ïîðòôåëü_2.value = True)
+    End If
+    For i = 0 To Me.ListBox3.ListCount - 1
+        If Me.ListBox3.Selected(i) Then
+            selectedCount = selectedCount + 1
+        End If
+    Next i
+    If selectedCount = 0 Then
+        MsgBox "Âûáåðèòå õîòÿ áû îäíîãî ýìèòåíòà â ListBox3.", vbExclamation, "Ýìèòåíò íå âûáðàí"
+        IsLoadingPortfolio = True
+        If portfolioNumber = 1 Then
+            Me.Ïîðòôåëü_1.value = False
+        Else
+            Me.Ïîðòôåëü_2.value = False
+        End If
+        IsLoadingPortfolio = False
+        Exit Sub
+    End If
     For i = 0 To Me.ListBox3.ListCount - 1
         If Me.ListBox3.Selected(i) Then
             issuer = CStr(Me.ListBox3.List(i, 0))
             If PortfolioSettings.Exists(issuer) Then
                 settings = PortfolioSettings(issuer)
+                newSettings(0) = CBool(settings(0))
+                newSettings(1) = CBool(settings(1))
             Else
-                settings = Array(False, False)
+                newSettings(0) = False
+                newSettings(1) = False
             End If
             If portfolioNumber = 1 Then
-                settings(0) = enabled
-            ElseIf portfolioNumber = 2 Then
-                settings(1) = enabled
+                newSettings(0) = checkboxValue
+            Else
+                newSettings(1) = checkboxValue
             End If
-            PortfolioSettings(issuer) = settings
+            If PortfolioSettings.Exists(issuer) Then
+                PortfolioSettings(issuer) = newSettings
+            Else
+                PortfolioSettings.Add issuer, newSettings
+            End If
             Me.ListBox3.List(i, 1) = GetPortfolioText(issuer)
+            DebugLog "Issuer [" & issuer & "] -> " & GetPortfolioText(issuer)
         End If
     Next i
-End Sub
-Private Sub UpdateSelectedIssuerList()
-    Dim keys As Variant
-    Dim issuer As Variant
-    Dim i As Long
-    Dim selectedState As Object
-    Set selectedState = CreateObject("Scripting.Dictionary")
-    selectedState.CompareMode = vbTextCompare
-    For i = 0 To Me.ListBox3.ListCount - 1
-        If Me.ListBox3.Selected(i) Then
-            selectedState(CStr(Me.ListBox3.List(i, 0))) = True
-        End If
-    Next i
-    IsLoadingPortfolio = True
-    Me.ListBox3.Clear
-    If Not SelectedIssuers Is Nothing Then
-        If SelectedIssuers.Count > 0 Then
-            keys = SelectedIssuers.Keys
-            For Each issuer In keys
-                Me.ListBox3.AddItem CStr(issuer)
-                Me.ListBox3.List(Me.ListBox3.ListCount - 1, 1) = GetPortfolioText(CStr(issuer))
-            Next issuer
-        End If
-    End If
-    For i = 0 To Me.ListBox3.ListCount - 1
-        If selectedState.Exists(CStr(Me.ListBox3.List(i, 0))) Then
-            Me.ListBox3.Selected(i) = True
-        End If
-    Next i
-    IsLoadingPortfolio = False
     LoadPortfolioForSelectedIssuers
 End Sub
+'==========================================================
+' ÎÁÍÎÂËÅÍÈÅ LISTBOX3
+'==========================================================
+Private Sub UpdateSelectedIssuerList()
+    Dim keys As Variant
+    Dim key As Variant
+    Dim rowIndex As Long
+    IsLoadingPortfolio = True
+    Me.ListBox3.Clear
+    If SelectedIssuers Is Nothing Then
+        IsLoadingPortfolio = False
+        Exit Sub
+    End If
+    If SelectedIssuers.Count = 0 Then
+        IsLoadingPortfolio = False
+        Exit Sub
+    End If
+    keys = SelectedIssuers.keys
+    For Each key In keys
+        Me.ListBox3.AddItem CStr(key)
+        rowIndex = Me.ListBox3.ListCount - 1
+        Me.ListBox3.List(rowIndex, 1) = GetPortfolioText(CStr(key))
+    Next key
+    IsLoadingPortfolio = False
+    RestoreListBox3Selection
+End Sub
+'==========================================================
+' ÂÎÑÑÒÀÍÎÂËÅÍÈÅ ÂÛÄÅËÅÍÈß LISTBOX3
+'==========================================================
 Private Sub RestoreListBox3Selection()
     Dim i As Long
     Dim issuer As String
     If SelectedIssuers Is Nothing Then Exit Sub
+    IsLoadingPortfolio = True
     For i = 0 To Me.ListBox3.ListCount - 1
         issuer = CStr(Me.ListBox3.List(i, 0))
         If SelectedIssuers.Exists(issuer) Then
             Me.ListBox3.Selected(i) = True
+        Else
+            Me.ListBox3.Selected(i) = False
         End If
     Next i
-    LoadPortfolioForSelectedIssuers
+    IsLoadingPortfolio = False
 End Sub
+'==========================================================
+' ÒÅÊÑÒ ÏÎÐÒÔÅËß
+'==========================================================
 Private Function GetPortfolioText(ByVal issuer As String) As String
     Dim settings As Variant
-    Dim result As String
+    Dim p1 As Boolean
+    Dim p2 As Boolean
+    GetPortfolioText = ""
     If PortfolioSettings Is Nothing Then
-        GetPortfolioText = ""
+        GetPortfolioText = "Íå íàçíà÷åí"
         Exit Function
     End If
     If Not PortfolioSettings.Exists(issuer) Then
-        GetPortfolioText = ""
+        GetPortfolioText = "Íå íàçíà÷åí"
         Exit Function
     End If
     settings = PortfolioSettings(issuer)
-    If CBool(settings(0)) Then result = "Портфель 1"
-    If CBool(settings(1)) Then
-        If Len(result) > 0 Then result = result & ", "
-        result = result & "Портфель 2"
+    p1 = CBool(settings(0))
+    p2 = CBool(settings(1))
+    If p1 And p2 Then
+        GetPortfolioText = "Ïîðòôåëü 1, Ïîðòôåëü 2"
+    ElseIf p1 Then
+        GetPortfolioText = "Ïîðòôåëü 1"
+    ElseIf p2 Then
+        GetPortfolioText = "Ïîðòôåëü 2"
+    Else
+        GetPortfolioText = "Íå íàçíà÷åí"
     End If
-    GetPortfolioText = result
 End Function
+'==========================================================
+' COMMAND BUTTON 1
+'==========================================================
 Private Sub CommandButton1_Click()
     Dim keys As Variant
     Dim issuer As Variant
     Dim settings As Variant
+    Dim processedCount As Long
     On Error GoTo ErrorHandler
     DebugLog "========================================"
-    DebugLog "НАЖАТА CommandButton1"
+    DebugLog "ÍÀÆÀÒÀ CommandButton1"
     DebugLog "========================================"
     If SourceWB Is Nothing Then
-        MsgBox "Сначала выберите Excel-файл.", vbExclamation, "Файл не выбран"
+        MsgBox "Ñíà÷àëà âûáåðèòå Excel-ôàéë.", vbExclamation, "Ôàéë íå âûáðàí"
         Exit Sub
     End If
     If SelectedIssuers Is Nothing Then
-        MsgBox "Выберите хотя бы одного эмитента.", vbExclamation, "Эмитент не выбран"
+        MsgBox "Âûáåðèòå õîòÿ áû îäíîãî ýìèòåíòà.", vbExclamation, "Ýìèòåíò íå âûáðàí"
         Exit Sub
     End If
     If SelectedIssuers.Count = 0 Then
-        MsgBox "Выберите хотя бы одного эмитента.", vbExclamation, "Эмитент не выбран"
+        MsgBox "Âûáåðèòå õîòÿ áû îäíîãî ýìèòåíòà.", vbExclamation, "Ýìèòåíò íå âûáðàí"
         Exit Sub
     End If
     If PortfolioSettings Is Nothing Then
-        MsgBox "Не удалось получить настройки портфелей.", vbCritical, "Ошибка"
+        MsgBox "Íå óäàëîñü ïîëó÷èòü íàñòðîéêè ïîðòôåëåé.", vbCritical, "Îøèáêà"
         Exit Sub
     End If
     Set OutputRows = New Collection
     Me.ListBox1.Clear
     Application.ScreenUpdating = False
-    keys = SelectedIssuers.Keys
+    keys = SelectedIssuers.keys
     For Each issuer In keys
         DebugLog "----------------------------------------"
-        DebugLog "Обработка эмитента: [" & CStr(issuer) & "]"
+        DebugLog "Îáðàáîòêà ýìèòåíòà: [" & CStr(issuer) & "]"
         If PortfolioSettings.Exists(CStr(issuer)) Then
             settings = PortfolioSettings(CStr(issuer))
             If CBool(settings(0)) Then
-                DebugLog "Назначен Портфель 1"
+                DebugLog "Íàçíà÷åí Ïîðòôåëü 1"
                 BuildPortfolioData CStr(issuer), 1
+                processedCount = processedCount + 1
             End If
             If CBool(settings(1)) Then
-                DebugLog "Назначен Портфель 2"
+                DebugLog "Íàçíà÷åí Ïîðòôåëü 2"
                 BuildPortfolioData CStr(issuer), 2
+                processedCount = processedCount + 1
             End If
+        Else
+            DebugLog "Äëÿ ýìèòåíòà ïîðòôåëü íå íàçíà÷åí."
         End If
     Next issuer
     PutOutputToListBox
     Application.ScreenUpdating = True
     If OutputRows.Count = 0 Then
-        MsgBox "Для выбранных эмитентов и назначенных портфелей данные не найдены.", vbInformation, "Результат"
+        MsgBox "Äëÿ âûáðàííûõ ýìèòåíòîâ è íàçíà÷åííûõ ïîðòôåëåé äàííûå íå íàéäåíû.", _
+               vbInformation, "Ðåçóëüòàò"
+        Exit Sub
     End If
     Exit Sub
 ErrorHandler:
     Application.ScreenUpdating = True
     Application.EnableEvents = True
     DebugLog "========================================"
-    DebugLog "ОШИБКА CommandButton1"
+    DebugLog "ÎØÈÁÊÀ CommandButton1"
     DebugLog "Err.Number = " & Err.Number
     DebugLog "Err.Description = " & Err.Description
     DebugLog "========================================"
-    MsgBox "Ошибка при формировании данных:" & vbCrLf & _
+    MsgBox "Îøèáêà ïðè ôîðìèðîâàíèè äàííûõ:" & vbCrLf & _
            Err.Number & " - " & Err.Description, _
-           vbCritical, "Ошибка"
+           vbCritical, "Îøèáêà"
 End Sub
+'==========================================================
+' ÔÎÐÌÈÐÎÂÀÍÈÅ ÄÀÍÍÛÕ ÏÎÐÒÔÅËß
+'==========================================================
 Private Sub BuildPortfolioData(ByVal issuer As String, ByVal portfolioNumber As Long)
-    Dim ws As Worksheet
-    Dim sheetName As String
-    Dim lastRow As Long
-    Dim r As Long
-    Dim zeus As String
-    Dim code As String
-    Dim rating As String
-    Dim portfolioText As String
-    Dim clcredLimit As Variant
-    Dim clcredExposure As Variant
-    Dim fplLimit As Variant
-    Dim fplExposure As Variant
-    Dim hmlLimit As Variant
-    Dim hmlExposure As Variant
-    Dim dllLimit As Variant
-    Dim dllExposure As Variant
-    Dim expiration As Variant
-    Dim commentText As String
+    Dim rowData() As Variant
+    Dim clcredSheet As String
+    Dim dllSheet As String
+    Dim limitGroup As String
+    ReDim rowData(0 To OUTPUT_COLUMNS - 1)
     If portfolioNumber = 1 Then
-        portfolioText = "Портфель 1"
+        clcredSheet = "CLCRED1"
+        dllSheet = "DLL_MML1"
+        limitGroup = "CCLCRED1"
     Else
-        portfolioText = "Портфель 2"
+        clcredSheet = "CLCRED2"
+        dllSheet = "DLL_MML2"
+        limitGroup = "CCLCRED2"
     End If
-    For Each ws In SourceWB.Worksheets
-        sheetName = UCase$(ws.Name)
-        If sheetName = "CL_CRED" Or sheetName = "FPL" Or sheetName = "HML" Or sheetName = "DLL" Then
-            lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
-            For r = 2 To lastRow
-                If StrComp(Trim$(CStr(GetCellValue(ws.Cells(r, 1)))), issuer, vbTextCompare) = 0 Then
-                    zeus = CStr(GetCellValue(ws.Cells(r, GetHeaderColumn(ws, "ZEUS"))))
-                    code = CStr(GetCellValue(ws.Cells(r, GetHeaderColumn(ws, "CODE"))))
-                    rating = CStr(GetCellValue(ws.Cells(r, GetHeaderColumn(ws, "RATING"))))
-                    clcredLimit = GetCLCREDData(issuer, "LIMIT")
-                    clcredExposure = GetCLCREDData(issuer, "EXPOSURE")
-                    fplLimit = GetLimitExposureData("FPL", issuer, "LIMIT")
-                    fplExposure = GetLimitExposureData("FPL", issuer, "EXPOSURE")
-                    hmlLimit = GetLimitExposureData("HML", issuer, "LIMIT")
-                    hmlExposure = GetLimitExposureData("HML", issuer, "EXPOSURE")
-                    dllLimit = GetLimitExposureData("DLL", issuer, "LIMIT")
-                    dllExposure = GetLimitExposureData("DLL", issuer, "EXPOSURE")
-                    expiration = ReadExpiration(ws, r)
-                    commentText = ReadComment(ws, r)
-                    AddOutputRow issuer, zeus, code, rating, portfolioText, _
-                                 clcredLimit, clcredExposure, _
-                                 fplLimit, fplExposure, _
-                                 hmlLimit, hmlExposure, _
-                                 dllLimit, dllExposure, _
-                                 expiration, commentText
-                    Exit For
-                End If
-            Next r
-        End If
-    Next ws
-End Sub
-Private Function GetCLCREDData(ByVal issuer As String, ByVal dataType As String) As Variant
-    Dim ws As Worksheet
-    Dim colIssuer As Long
-    Dim colValue As Long
-    Dim lastRow As Long
-    Dim r As Long
-    If SourceWB Is Nothing Then Exit Function
-    If Not SheetExists(SourceWB, "CL_CRED") Then Exit Function
-    Set ws = SourceWB.Worksheets("CL_CRED")
-    colIssuer = GetHeaderColumn(ws, "ISSUER")
-    If UCase$(dataType) = "LIMIT" Then
-        colValue = GetHeaderColumn(ws, "LIMIT")
-    Else
-        colValue = GetHeaderColumn(ws, "EXPOSURE")
-    End If
-    If colIssuer = 0 Or colValue = 0 Then Exit Function
-    lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
-    For r = 2 To lastRow
-        If StrComp(Trim$(CStr(GetCellValue(ws.Cells(r, colIssuer)))), issuer, vbTextCompare) = 0 Then
-            GetCLCREDData = GetCellValue(ws.Cells(r, colValue))
-            Exit Function
-        End If
-    Next r
-End Function
-Private Function GetLimitExposureData(ByVal sheetName As String, ByVal issuer As String, ByVal dataType As String) As Variant
-    Dim ws As Worksheet
-    Dim colIssuer As Long
-    Dim colValue As Long
-    Dim lastRow As Long
-    Dim r As Long
-    If SourceWB Is Nothing Then Exit Function
-    If Not SheetExists(SourceWB, sheetName) Then Exit Function
-    Set ws = SourceWB.Worksheets(sheetName)
-    colIssuer = GetHeaderColumn(ws, "ISSUER")
-    If UCase$(dataType) = "LIMIT" Then
-        colValue = GetHeaderColumn(ws, "LIMIT")
-    Else
-        colValue = GetHeaderColumn(ws, "EXPOSURE")
-    End If
-    If colIssuer = 0 Or colValue = 0 Then Exit Function
-    lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
-    For r = 2 To lastRow
-        If StrComp(Trim$(CStr(GetCellValue(ws.Cells(r, colIssuer)))), issuer, vbTextCompare) = 0 Then
-            GetLimitExposureData = GetCellValue(ws.Cells(r, colValue))
-            Exit Function
-        End If
-    Next r
-End Function
-Private Function IsAggregateRow(ByVal value As String) As Boolean
-    Dim s As String
-    s = UCase$(Trim$(value))
-    IsAggregateRow = False
-    If s = "TOTAL" Then IsAggregateRow = True
-    If s = "ИТОГО" Then IsAggregateRow = True
-    If s = "ВСЕГО" Then IsAggregateRow = True
-    If InStr(1, s, "TOTAL", vbTextCompare) > 0 Then IsAggregateRow = True
-    If InStr(1, s, "ИТОГО", vbTextCompare) > 0 Then IsAggregateRow = True
-    If InStr(1, s, "ВСЕГО", vbTextCompare) > 0 Then IsAggregateRow = True
-End Function
-Private Function IsEmptyValue(ByVal value As Variant) As Boolean
-    If IsError(value) Then
-        IsEmptyValue = True
-    ElseIf IsNull(value) Then
-        IsEmptyValue = True
-    ElseIf IsEmpty(value) Then
-        IsEmptyValue = True
-    ElseIf Len(Trim$(CStr(value))) = 0 Then
-        IsEmptyValue = True
-    Else
-        IsEmptyValue = False
-    End If
-End Function
-Private Function ReadExpiration(ByVal ws As Worksheet, ByVal rowNumber As Long) As Variant
-    Dim col As Long
-    col = GetHeaderColumn(ws, "EXPIRATION")
-    If col = 0 Then col = GetHeaderColumn(ws, "EXPIRY")
-    If col = 0 Then col = GetHeaderColumn(ws, "MATURITY")
-    If col > 0 Then ReadExpiration = GetCellValue(ws.Cells(rowNumber, col))
-End Function
-Private Function ReadComment(ByVal ws As Worksheet, ByVal rowNumber As Long) As String
-    Dim col As Long
-    col = GetHeaderColumn(ws, "COMMENT")
-    If col = 0 Then col = GetHeaderColumn(ws, "COMMENTS")
-    If col = 0 Then col = GetHeaderColumn(ws, "КОММЕНТАРИЙ")
-    If col > 0 Then ReadComment = CStr(GetCellValue(ws.Cells(rowNumber, col)))
-End Function
-Private Sub AddOutputRow(ByVal issuer As String, _
-                         ByVal zeus As String, _
-                         ByVal code As String, _
-                         ByVal rating As String, _
-                         ByVal portfolioText As String, _
-                         ByVal clcredLimit As Variant, _
-                         ByVal clcredExposure As Variant, _
-                         ByVal fplLimit As Variant, _
-                         ByVal fplExposure As Variant, _
-                         ByVal hmlLimit As Variant, _
-                         ByVal hmlExposure As Variant, _
-                         ByVal dllLimit As Variant, _
-                         ByVal dllExposure As Variant, _
-                         ByVal expiration As Variant, _
-                         ByVal commentText As String)
-    Dim rowData(0 To OUTPUT_COLUMNS - 1) As Variant
+    DebugLog "----------------------------------------"
+    DebugLog "ÔÎÐÌÈÐÎÂÀÍÈÅ ÏÎÐÒÔÅËß " & portfolioNumber
+    DebugLog "Issuer = [" & issuer & "]"
+    ClearRowData rowData
     rowData(COL_ISSUER) = issuer
-    rowData(COL_ZEUS) = zeus
-    rowData(COL_CODE) = code
-    rowData(COL_RATING) = rating
-    rowData(COL_PORTFOLIO) = portfolioText
-    rowData(COL_CLCRED_LIMIT) = clcredLimit
-    rowData(COL_CLCRED_EXPOSURE) = clcredExposure
-    rowData(COL_FPL_LIMIT) = fplLimit
-    rowData(COL_FPL_EXPOSURE) = fplExposure
-    rowData(COL_HML_LIMIT) = hmlLimit
-    rowData(COL_HML_EXPOSURE) = hmlExposure
-    rowData(COL_DLL_LIMIT) = dllLimit
-    rowData(COL_DLL_EXPOSURE) = dllExposure
-    rowData(COL_EXPIRATION) = expiration
-    rowData(COL_COMMENT) = commentText
-    OutputRows.Add rowData
-End Sub
-Private Sub PutOutputToListBox()
-    Dim i As Long
-    Dim j As Long
-    Dim rowData As Variant
-    If OutputRows Is Nothing Then Exit Sub
-    Me.ListBox1.Clear
-    For i = 1 To OutputRows.Count
-        rowData = OutputRows(i)
-        Me.ListBox1.AddItem SafeListValue(rowData(0))
-        For j = 1 To OUTPUT_COLUMNS - 1
-            Me.ListBox1.List(Me.ListBox1.ListCount - 1, j) = SafeListValue(rowData(j))
-        Next j
-    Next i
-End Sub
-Private Function SafeListValue(ByVal value As Variant) As String
-    If IsError(value) Then
-        SafeListValue = ""
-    ElseIf IsNull(value) Then
-        SafeListValue = ""
-    ElseIf IsEmpty(value) Then
-        SafeListValue = ""
+    rowData(COL_PORTFOLIO) = "Ïîðòôåëü " & portfolioNumber
+    If SheetExists(clcredSheet, SourceWB) Then
+        GetCLCREDData clcredSheet, issuer, rowData
     Else
-        SafeListValue = CStr(value)
+        DebugLog "Ëèñò " & clcredSheet & " îòñóòñòâóåò."
     End If
-End Function
-Private Function GetCellValue(ByVal cell As Range) As Variant
-    If cell Is Nothing Then
-        GetCellValue = ""
+    If SheetExists("FPL", SourceWB) Then
+        GetLimitExposureData "FPL", issuer, limitGroup, rowData, COL_FPL_LIMIT, COL_FPL_EXPOSURE
+    End If
+    If SheetExists("HML", SourceWB) Then
+        GetLimitExposureData "HML", issuer, limitGroup, rowData, COL_HML_LIMIT, COL_HML_EXPOSURE
+    End If
+    If SheetExists(dllSheet, SourceWB) Then
+        GetLimitExposureData dllSheet, issuer, "", rowData, COL_DLL_LIMIT, COL_DLL_EXPOSURE
+    End If
+    AddOutputRow rowData
+End Sub
+'==========================================================
+' CLCRED DATA
+'==========================================================
+Private Function GetCLCREDData(ByVal sheetName As String, ByVal issuer As String, ByRef rowData() As Variant) As Boolean
+    Dim ws As Worksheet
+    Dim issuerCol As Long
+    Dim assetCol As Long
+    Dim isinCol As Long
+    Dim tickerCol As Long
+    Dim zeusCol As Long
+    Dim codeCol As Long
+    Dim ratingCol As Long
+    Dim limitCol As Long
+    Dim exposureCol As Long
+    Dim expirationCol As Long
+    Dim commentCol As Long
+    Dim lastRow As Long
+    Dim r As Long
+    GetCLCREDData = False
+    Set ws = SourceWB.Worksheets(sheetName)
+    DebugLog "----------------------------------------"
+    DebugLog "×ÒÅÍÈÅ CLCRED"
+    DebugLog "Ëèñò = " & sheetName
+    issuerCol = GetHeaderColumn(ws, "Issuer")
+    assetCol = GetHeaderColumn(ws, "Asset")
+    isinCol = GetHeaderColumn(ws, "ISIN")
+    tickerCol = GetHeaderColumn(ws, "ticker")
+    zeusCol = GetHeaderColumn(ws, "ZeusCode")
+    If zeusCol = 0 Then
+        zeusCol = GetHeaderColumn(ws, "Zeus")
+    End If
+    codeCol = GetHeaderColumn(ws, "Code")
+    If codeCol = 0 Then
+        codeCol = GetHeaderColumn(ws, "IssuerCode")
+    End If
+    ratingCol = GetHeaderColumn(ws, "Rating")
+    limitCol = GetHeaderColumn(ws, "Limit")
+    exposureCol = GetHeaderColumn(ws, "Exposure")
+    expirationCol = GetHeaderColumn(ws, "LimitExpiration")
+    commentCol = GetHeaderColumn(ws, "Comment")
+    If issuerCol = 0 Then
+        DebugLog "ÎØÈÁÊÀ: Issuer íå íàéäåí."
         Exit Function
     End If
-    If IsError(cell.Value) Then
-        GetCellValue = ""
-    ElseIf IsEmpty(cell.Value) Then
-        GetCellValue = ""
-    Else
-        GetCellValue = cell.Value
-    End If
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
+    For r = 2 To lastRow
+        If StrComp(Trim$(GetCellValue(ws, r, issuerCol)), issuer, vbTextCompare) = 0 Then
+            If IsAggregateRow(ws, r, assetCol, isinCol, tickerCol) Then
+                DebugLog "ÀÃÐÅÃÈÐÎÂÀÍÍÀß ÑÒÐÎÊÀ CLCRED: " & r
+                rowData(COL_ISSUER) = GetCellValue(ws, r, issuerCol)
+                rowData(COL_ZEUS) = GetCellValue(ws, r, zeusCol)
+                rowData(COL_CODE) = GetCellValue(ws, r, codeCol)
+                rowData(COL_RATING) = GetCellValue(ws, r, ratingCol)
+                rowData(COL_CLCRED_LIMIT) = GetCellValue(ws, r, limitCol)
+                rowData(COL_CLCRED_EXPOSURE) = GetCellValue(ws, r, exposureCol)
+                rowData(COL_EXPIRATION) = ReadExpiration(ws, r, expirationCol)
+                rowData(COL_COMMENT) = ReadComment(ws, r, commentCol)
+                GetCLCREDData = True
+                Exit Function
+            End If
+        End If
+    Next r
+    DebugLog "Àãðåãèðîâàííàÿ ñòðîêà CLCRED ÍÅ íàéäåíà."
 End Function
+'==========================================================
+' LIMIT / EXPOSURE
+'==========================================================
+Private Sub GetLimitExposureData(ByVal sheetName As String, ByVal issuer As String, ByVal requiredLimitGroup As String, ByRef rowData() As Variant, ByVal resultLimitIndex As Long, ByVal resultExposureIndex As Long)
+    Dim ws As Worksheet
+    Dim issuerCol As Long
+    Dim limitGroupCol As Long
+    Dim assetCol As Long
+    Dim isinCol As Long
+    Dim tickerCol As Long
+    Dim limitCol As Long
+    Dim exposureCol As Long
+    Dim lastRow As Long
+    Dim r As Long
+    Set ws = SourceWB.Worksheets(sheetName)
+    DebugLog "----------------------------------------"
+    DebugLog "×ÒÅÍÈÅ " & sheetName
+    issuerCol = GetHeaderColumn(ws, "Issuer")
+    limitGroupCol = GetHeaderColumn(ws, "LimitGroup")
+    assetCol = GetHeaderColumn(ws, "Asset")
+    isinCol = GetHeaderColumn(ws, "ISIN")
+    tickerCol = GetHeaderColumn(ws, "ticker")
+    limitCol = GetHeaderColumn(ws, "Limit")
+    exposureCol = GetHeaderColumn(ws, "Exposure")
+    If issuerCol = 0 Then
+        DebugLog "Issuer îòñóòñòâóåò íà ëèñòå " & sheetName
+        Exit Sub
+    End If
+    If Len(requiredLimitGroup) > 0 Then
+        If limitGroupCol = 0 Then
+            DebugLog "ÎØÈÁÊÀ: LimitGroup îòñóòñòâóåò íà " & sheetName
+            Exit Sub
+        End If
+    End If
+    If limitCol = 0 And exposureCol = 0 Then
+        DebugLog "Limit è Exposure îòñóòñòâóþò íà " & sheetName
+        Exit Sub
+    End If
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
+    For r = 2 To lastRow
+        If StrComp(Trim$(GetCellValue(ws, r, issuerCol)), issuer, vbTextCompare) = 0 Then
+            If Len(requiredLimitGroup) > 0 Then
+                If StrComp(Trim$(GetCellValue(ws, r, limitGroupCol)), requiredLimitGroup, vbTextCompare) <> 0 Then
+                    GoTo NextRow
+                End If
+            End If
+            If IsAggregateRow(ws, r, assetCol, isinCol, tickerCol) Then
+                DebugLog "Àãðåãèðîâàííàÿ ñòðîêà íàéäåíà: " & r
+                If limitCol > 0 Then
+                    rowData(resultLimitIndex) = GetCellValue(ws, r, limitCol)
+                End If
+                If exposureCol > 0 Then
+                    rowData(resultExposureIndex) = GetCellValue(ws, r, exposureCol)
+                End If
+                Exit Sub
+            End If
+        End If
+NextRow:
+    Next r
+    DebugLog "Àãðåãèðîâàííûå äàííûå " & sheetName & " íå íàéäåíû."
+End Sub
+'==========================================================
+' AGGREGATE ROW
+'==========================================================
+Private Function IsAggregateRow(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal assetCol As Long, ByVal isinCol As Long, ByVal tickerCol As Long) As Boolean
+    IsAggregateRow = False
+    If Not IsEmptyValue(ws, rowNum, assetCol) Then Exit Function
+    If Not IsEmptyValue(ws, rowNum, isinCol) Then Exit Function
+    If Not IsEmptyValue(ws, rowNum, tickerCol) Then Exit Function
+    IsAggregateRow = True
+End Function
+'==========================================================
+' EMPTY VALUE
+'==========================================================
+Private Function IsEmptyValue(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal colNum As Long) As Boolean
+    Dim value As Variant
+    IsEmptyValue = True
+    If colNum = 0 Then Exit Function
+    On Error GoTo ExitFunction
+    value = ws.Cells(rowNum, colNum).value
+    If IsError(value) Then Exit Function
+    If IsEmpty(value) Then Exit Function
+    If IsNull(value) Then Exit Function
+    If Len(Trim$(CStr(value))) > 0 Then
+        IsEmptyValue = False
+    End If
+ExitFunction:
+End Function
+'==========================================================
+' EXPIRATION
+'==========================================================
+Private Function ReadExpiration(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal colNum As Long) As String
+    Dim value As Variant
+    Dim textValue As String
+    Dim dt As Date
+    ReadExpiration = ""
+    If colNum = 0 Then Exit Function
+    On Error GoTo SafeExit
+    value = ws.Cells(rowNum, colNum).value
+    If IsError(value) Then Exit Function
+    If IsEmpty(value) Then Exit Function
+    If IsNull(value) Then Exit Function
+    textValue = CStr(value)
+    If Len(Trim$(textValue)) = 0 Then Exit Function
+    If IsDate(value) Then
+        dt = CDate(value)
+        ReadExpiration = Format$(dt, "dd/mm/yyyy")
+    Else
+        ReadExpiration = textValue
+    End If
+    Exit Function
+SafeExit:
+    ReadExpiration = ""
+End Function
+'==========================================================
+' COMMENT
+'==========================================================
+Private Function ReadComment(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal colNum As Long) As String
+    Dim value As Variant
+    ReadComment = ""
+    If colNum = 0 Then Exit Function
+    On Error GoTo SafeExit
+    value = ws.Cells(rowNum, colNum).value
+    If IsError(value) Then Exit Function
+    If IsEmpty(value) Then Exit Function
+    If IsNull(value) Then Exit Function
+    ReadComment = CStr(value)
+    Exit Function
+SafeExit:
+    ReadComment = ""
+End Function
+'==========================================================
+' ÄÎÁÀÂËÅÍÈÅ ÑÒÐÎÊÈ Â ÐÅÇÓËÜÒÀÒ
+'==========================================================
+Private Sub AddOutputRow(ByRef rowData() As Variant)
+    Dim newRow() As Variant
+    Dim c As Long
+    ReDim newRow(0 To OUTPUT_COLUMNS - 1)
+    For c = 0 To OUTPUT_COLUMNS - 1
+        newRow(c) = rowData(c)
+    Next c
+    If OutputRows Is Nothing Then
+        Set OutputRows = New Collection
+    End If
+    OutputRows.Add newRow
+End Sub
+'==========================================================
+' ÂÛÂÎÄ ÐÅÇÓËÜÒÀÒÀ Â LISTBOX1
+'==========================================================
+Private Sub PutOutputToListBox()
+    Dim listData() As Variant
+    Dim rowData As Variant
+    Dim r As Long
+    Dim c As Long
+    Me.ListBox1.Clear
+    If OutputRows Is Nothing Then Exit Sub
+    If OutputRows.Count = 0 Then Exit Sub
+    ReDim listData(0 To OutputRows.Count - 1, 0 To OUTPUT_COLUMNS - 1)
+    For r = 1 To OutputRows.Count
+        rowData = OutputRows(r)
+        For c = 0 To OUTPUT_COLUMNS - 1
+            listData(r - 1, c) = SafeListValue(rowData(c))
+        Next c
+    Next r
+    On Error GoTo ListBoxError
+    Me.ListBox1.List = listData
+    DebugLog "ListBox1 çàïîëíåí."
+    DebugLog "Rows = " & OutputRows.Count
+    DebugLog "Columns = " & OUTPUT_COLUMNS
+    Exit Sub
+ListBoxError:
+    DebugLog "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+    DebugLog "ÎØÈÁÊÀ ÇÀÏÎËÍÅÍÈß LISTBOX1"
+    DebugLog "Err.Number = " & Err.Number
+    DebugLog "Err.Description = " & Err.Description
+    DebugLog "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+    MsgBox "Îøèáêà ïðè çàïîëíåíèè ðåçóëüòàòà:" & vbCrLf & _
+           Err.Number & " - " & Err.Description, _
+           vbCritical, "Îøèáêà"
+End Sub
+'==========================================================
+' SAFE VALUE ÄËß LISTBOX
+'==========================================================
+Private Function SafeListValue(ByVal value As Variant) As String
+    SafeListValue = ""
+    On Error GoTo SafeExit
+    If IsError(value) Then Exit Function
+    If IsNull(value) Then Exit Function
+    If IsEmpty(value) Then Exit Function
+    SafeListValue = CStr(value)
+    Exit Function
+SafeExit:
+    SafeListValue = ""
+End Function
+'==========================================================
+' ÏÎËÓ×ÅÍÈÅ ÇÍÀ×ÅÍÈß ß×ÅÉÊÈ
+'==========================================================
+Private Function GetCellValue(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal colNum As Long) As String
+    Dim value As Variant
+    GetCellValue = ""
+    If colNum = 0 Then Exit Function
+    On Error GoTo SafeExit
+    value = ws.Cells(rowNum, colNum).value
+    If IsError(value) Then Exit Function
+    If IsEmpty(value) Then Exit Function
+    If IsNull(value) Then Exit Function
+    GetCellValue = CStr(value)
+    Exit Function
+SafeExit:
+    GetCellValue = ""
+End Function
+'==========================================================
+' ÏÎÈÑÊ ÊÎËÎÍÊÈ ÏÎ ÇÀÃÎËÎÂÊÓ
+'==========================================================
 Private Function GetHeaderColumn(ByVal ws As Worksheet, ByVal headerName As String) As Long
     Dim lastCol As Long
     Dim c As Long
     Dim currentHeader As String
-    Dim wantedHeader As String
-    If ws Is Nothing Then Exit Function
-    wantedHeader = UCase$(Trim$(headerName))
+    GetHeaderColumn = 0
+    On Error GoTo SafeExit
     lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
     For c = 1 To lastCol
-        currentHeader = UCase$(Trim$(CStr(GetCellValue(ws.Cells(1, c)))))
-        If currentHeader = wantedHeader Then
-            GetHeaderColumn = c
-            Exit Function
+        If Not IsError(ws.Cells(1, c).value) Then
+            currentHeader = Trim$(CStr(ws.Cells(1, c).value))
+            If StrComp(currentHeader, headerName, vbTextCompare) = 0 Then
+                GetHeaderColumn = c
+                Exit Function
+            End If
         End If
     Next c
-    GetHeaderColumn = 0
+SafeExit:
 End Function
-Private Function SheetExists(ByVal wb As Workbook, ByVal sheetName As String) As Boolean
+'==========================================================
+' ÏÐÎÂÅÐÊÀ ÑÓÙÅÑÒÂÎÂÀÍÈß ËÈÑÒÀ
+'==========================================================
+Private Function SheetExists(ByVal sheetName As String, ByVal wb As Workbook) As Boolean
     Dim ws As Worksheet
     SheetExists = False
     If wb Is Nothing Then Exit Function
     On Error Resume Next
     Set ws = wb.Worksheets(sheetName)
     On Error GoTo 0
-    SheetExists = Not ws Is Nothing
+    If Not ws Is Nothing Then
+        SheetExists = True
+    End If
 End Function
-Private Sub ClearRowData(ByVal ws As Worksheet, ByVal rowNumber As Long)
-    If ws Is Nothing Then Exit Sub
-    ws.Range("B" & rowNumber & ":U" & rowNumber).ClearContents
+'==========================================================
+' Î×ÈÑÒÊÀ ÑÒÐÎÊÈ
+'==========================================================
+Private Sub ClearRowData(ByRef rowData() As Variant)
+    Dim c As Long
+    For c = 0 To OUTPUT_COLUMNS - 1
+        rowData(c) = ""
+    Next c
 End Sub
+'==========================================================
+' DEBUG LOG
+'==========================================================
 Private Sub DebugLog(ByVal message As String)
-    Debug.Print Format$(Now, "yyyy-mm-dd hh:nn:ss"), message
+    Debug.Print Format$(Now, "hh:nn:ss") & " | " & message
 End Sub
+'==========================================================
+' ÇÀÏÈÑÜ LISTBOX1 Â SHEET1
+'==========================================================
 Private Sub CommandButton3_Click()
     Dim ws As Worksheet
     Dim r As Long
     Dim c As Long
     Dim targetCol As Long
     Dim startRow As Long
-    Dim rowsWritten As Long
+    Dim lastRow As Long
     Dim skipColumn As Boolean
+    Dim rowsWritten As Long
     On Error GoTo ErrorHandler
     DebugLog "========================================"
-    DebugLog "НАЖАТА CommandButton3"
+    DebugLog "ÍÀÆÀÒÀ CommandButton3"
     DebugLog "========================================"
     If Me.ListBox1.ListCount = 0 Then
-        MsgBox "В ListBox1 нет данных для записи.", vbExclamation, "Нет данных"
+        MsgBox "Â ListBox1 íåò äàííûõ äëÿ çàïèñè.", vbExclamation, "Íåò äàííûõ"
         Exit Sub
     End If
-    Set ws = Nothing
     On Error Resume Next
     Set ws = ThisWorkbook.Worksheets("Sheet1")
     On Error GoTo ErrorHandler
     If ws Is Nothing Then
-        MsgBox "Лист Sheet1 не найден.", vbCritical, "Ошибка"
+        MsgBox "Ëèñò Sheet1 íå íàéäåí.", vbCritical, "Îøèáêà"
         Exit Sub
     End If
     startRow = 5
     rowsWritten = Me.ListBox1.ListCount
     Application.ScreenUpdating = False
     Application.EnableEvents = False
-    ws.Range("B5:U300").ClearContents
     For r = 0 To Me.ListBox1.ListCount - 1
         targetCol = 2
         For c = 0 To Me.ListBox1.ColumnCount - 1
@@ -771,36 +1012,37 @@ Private Sub CommandButton3_Click()
                     Exit Do
                 End If
             Loop
-            ws.Cells(startRow + r, targetCol).Value = SafeListValue(Me.ListBox1.List(r, c))
+            ws.Cells(startRow + r, targetCol).value = SafeListValue(Me.ListBox1.List(r, c))
             targetCol = targetCol + 1
         Next c
     Next r
+    lastRow = startRow + rowsWritten - 1
     Application.EnableEvents = True
     Application.ScreenUpdating = True
-    DebugLog "Данные успешно записаны."
     Unload Me
     Exit Sub
 ErrorHandler:
     Application.EnableEvents = True
     Application.ScreenUpdating = True
     DebugLog "========================================"
-    DebugLog "ОШИБКА ЗАПИСИ НА SHEET1"
+    DebugLog "ÎØÈÁÊÀ ÇÀÏÈÑÈ ÍÀ SHEET1"
     DebugLog "Err.Number = " & Err.Number
     DebugLog "Err.Description = " & Err.Description
     DebugLog "========================================"
-    MsgBox "Ошибка при записи данных на Sheet1:" & vbCrLf & _
+    MsgBox "Îøèáêà ïðè çàïèñè äàííûõ íà Sheet1:" & vbCrLf & _
            Err.Number & " - " & Err.Description, _
-           vbCritical, "Ошибка"
+           vbCritical, "Îøèáêà"
 End Sub
+'==========================================================
+' ÇÀÊÐÛÒÈÅ USERFORM
+'==========================================================
 Private Sub UserForm_Terminate()
     On Error Resume Next
-    DebugLog "========================================"
-    DebugLog "ЗАКРЫТИЕ USERFORM"
-    DebugLog "========================================"
     StopListBoxMouseWheel
+    DebugLog "Çàêðûòèå UserForm."
     If Not SourceWB Is Nothing Then
         If SourceWB.Name <> ThisWorkbook.Name Then
-            DebugLog "Закрываем исходный файл: " & SourceWB.Name
+            DebugLog "Çàêðûâàåì èñõîäíûé ôàéë: " & SourceWB.Name
             SourceWB.Close SaveChanges:=False
         End If
     End If
@@ -811,11 +1053,9 @@ Private Sub UserForm_Terminate()
     Set PortfolioSettings = Nothing
     Set OutputRows = Nothing
     ActiveIssuer = ""
-    IsLoadingSearch = False
-    IsLoadingPortfolio = False
     Application.EnableEvents = True
     Application.ScreenUpdating = True
-    DebugLog "Ресурсы освобождены."
-    DebugLog "========================================"
     On Error GoTo 0
 End Sub
+
+
