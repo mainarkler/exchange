@@ -455,9 +455,17 @@ Private Sub WriteLimitRequestRow(ByVal resultWS As Worksheet, ByVal resultRow As
     End If
     resultWS.Cells(resultRow, 8).Value = GetMarketCap(isin, ticker, limitSource)
     resultWS.Cells(resultRow, 10).Formula = "=IF(L" & resultRow & "/1.3<G" & resultRow & ",G" & resultRow & "*1.4,L" & resultRow & ")"
-    resultWS.Cells(resultRow, 11).Formula = "=IF(I" & resultRow & "<>"""",H" & resultRow & "*I" & resultRow & ",0.2*H" & resultRow & ")"
-    resultWS.Cells(resultRow, 12).Formula = "=MIN(0.2*K" & resultRow & ",IF(O" & resultRow & "=""""MOEX"""",306772,IF(O" & resultRow & "=""""SPB"""",63717,851))*0.2)"
-    resultWS.Cells(resultRow, 14).Formula = "=G" & resultRow & "/J" & resultRow
+    ' K
+    resultWS.Cells(resultRow, 11).FormulaLocal = _
+        "=ЕСЛИ(I" & resultRow & "<>"""";H" & resultRow & "*I" & resultRow & ";0,2*H" & resultRow & ")"
+    
+    ' L
+    resultWS.Cells(resultRow, 12).FormulaLocal = _
+        "=МИН(0,2*K" & resultRow & ";ЕСЛИ(O" & resultRow & "=""""MOEX"""";306772;ЕСЛИ(O" & resultRow & "=""""SPB"""";63717;851))*0,2)"
+    
+    ' N
+    resultWS.Cells(resultRow, 14).FormulaLocal = _
+        "=G" & resultRow & "/J" & resultRow
 End Sub
 '==========================================================
 ' MARKET CAP
