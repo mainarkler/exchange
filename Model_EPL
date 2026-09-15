@@ -350,15 +350,12 @@ Private Sub ProcessEPLSheet( _
     Dim colExpiration As Long
 
     Dim lastRow As Long
-
     Dim i As Long
 
     Dim isin As String
-
     Dim expirationValue As Variant
 
     Dim expirationDate As Date
-
     Dim questionDate As Date
 
     Dim resultRow As Long
@@ -370,11 +367,9 @@ Private Sub ProcessEPLSheet( _
 
     Set ws = Nothing
 
-
     On Error Resume Next
 
-    Set ws = _
-        sourceWB.Worksheets(sheetName)
+    Set ws = sourceWB.Worksheets(sheetName)
 
     On Error GoTo 0
 
@@ -394,23 +389,12 @@ Private Sub ProcessEPLSheet( _
 
 
     '------------------------------------------------------
-    ' Ищем ISIN
+    ' Ищем необходимые колонки
     '------------------------------------------------------
 
-    colISIN = _
-        FindHeaderColumn( _
-            ws, _
-            "ISIN")
+    colISIN = FindHeaderColumn(ws, "ISIN")
 
-
-    '------------------------------------------------------
-    ' Ищем limitExpiration
-    '------------------------------------------------------
-
-    colExpiration = _
-        FindHeaderColumn( _
-            ws, _
-            "limitExpiration")
+    colExpiration = FindHeaderColumn(ws, "limitExpiration")
 
 
     '------------------------------------------------------
@@ -444,7 +428,7 @@ Private Sub ProcessEPLSheet( _
 
 
     '------------------------------------------------------
-    ' Определяем последнюю строку
+    ' Последняя строка
     '------------------------------------------------------
 
     lastRow = _
@@ -455,119 +439,146 @@ Private Sub ProcessEPLSheet( _
 
 
     '------------------------------------------------------
-    ' Перебираем строки
+    ' Обрабатываем строки
     '------------------------------------------------------
 
     For i = 2 To lastRow
+
+
+        '==================================================
+        ' 1. Сначала проверяем ISIN
+        '
+        ' Если ISIN отсутствует — это, например,
+        ' агрегированная строка EPL1.
+        '
+        ' Такую строку полностью пропускаем.
+        '==================================================
+
+        If IsError(ws.Cells(i, colISIN).Value) Then
+
+            isin = ""
+
+        Else
+
+            isin = Trim( _
+                CStr( _
+                    ws.Cells(i, colISIN).Value))
+
+        End If
+
+
+        '--------------------------------------------------
+        ' Если ISIN пустой — сразу следующая строка
+        '--------------------------------------------------
+
+        If isin = "" Then
+
+            GoTo NextRow
+
+        End If
+
+
+        '==================================================
+        ' 2. Только для строк с ISIN смотрим
+        '    limitExpiration
+        '==================================================
+
+        expirationValue = _
+            ws.Cells(i, colExpiration).Value
+
+
+        '--------------------------------------------------
+        ' Нет даты — пропускаем
+        '--------------------------------------------------
+
+        If IsError(expirationValue) Then
+
+            GoTo NextRow
+
+        End If
+
+
+        If Not IsDate(expirationValue) Then
+
+            GoTo NextRow
+
+        End If
+
+
+        '==================================================
+        ' 3. Получаем дату окончания лимита
+        '==================================================
+
+        expirationDate = _
+            DateValue(expirationValue)
+
+
+        '==================================================
+        ' 4. Рассчитываем дату вынесения вопроса
+        '
+        ' Понедельник предыдущей недели относительно
+        ' недели, в которой находится LimitExpiration.
+        '==================================================
+
+        questionDate = _
+            GetQuestionDate( _
+                expirationDate)
+
+
+        '==================================================
+        ' 5. Добавляем строку в календарь
+        '==================================================
+
+        resultRow = _
+            resultWS.Cells( _
+                resultWS.Rows.Count, _
+                1).End(xlUp).Row + 1
 
 
         '--------------------------------------------------
         ' ISIN
         '--------------------------------------------------
 
-        isin = _
-            Trim( _
-                CStr( _
-                    ws.Cells( _
-                        i, _
-                        colISIN).Value))
+        resultWS.Cells( _
+            resultRow, _
+            1).Value = isin
 
 
-        If isin <> "" Then
+        '--------------------------------------------------
+        ' Limit
+        '
+        ' Здесь только источник:
+        ' EPL1 / EPL2
+        '--------------------------------------------------
+
+        resultWS.Cells( _
+            resultRow, _
+            2).Value = sheetName
 
 
-            '----------------------------------------------
-            ' LimitExpiration
-            '----------------------------------------------
+        '--------------------------------------------------
+        ' LimitExpiration
+        '--------------------------------------------------
 
-            expirationValue = _
-                ws.Cells( _
-                    i, _
-                    colExpiration).Value
-
-
-            '----------------------------------------------
-            ' Проверяем дату
-            '----------------------------------------------
-
-            If IsDate(expirationValue) Then
+        resultWS.Cells( _
+            resultRow, _
+            3).Value = expirationDate
 
 
-                expirationDate = _
-                    DateValue(expirationValue)
+        '--------------------------------------------------
+        ' Дата вынесения вопроса
+        '--------------------------------------------------
+
+        resultWS.Cells( _
+            resultRow, _
+            4).Value = questionDate
 
 
-                '------------------------------------------
-                ' Рассчитываем дату вынесения вопроса
-                '------------------------------------------
-
-                questionDate = _
-                    GetQuestionDate( _
-                        expirationDate)
-
-
-                '------------------------------------------
-                ' Следующая строка результата
-                '------------------------------------------
-
-                resultRow = _
-                    resultWS.Cells( _
-                        resultWS.Rows.Count, _
-                        1).End(xlUp).Row + 1
-
-
-                '------------------------------------------
-                ' ISIN
-                '------------------------------------------
-
-                resultWS.Cells( _
-                    resultRow, _
-                    1).Value = isin
-
-
-                '------------------------------------------
-                ' Limit
-                '
-                ' Здесь НЕ числовой лимит.
-                '
-                ' Только:
-                ' EPL1
-                ' или
-                ' EPL2
-                '------------------------------------------
-
-                resultWS.Cells( _
-                    resultRow, _
-                    2).Value = sheetName
-
-
-                '------------------------------------------
-                ' LimitExpiration
-                '------------------------------------------
-
-                resultWS.Cells( _
-                    resultRow, _
-                    3).Value = _
-                        expirationDate
-
-
-                '------------------------------------------
-                ' Дата вынесения вопроса
-                '------------------------------------------
-
-                resultWS.Cells( _
-                    resultRow, _
-                    4).Value = _
-                        questionDate
-
-            End If
-
-        End If
+NextRow:
 
     Next i
 
 End Sub
-
 
 '==========================================================
 ' ПОИСК ЗАГОЛОВКА
