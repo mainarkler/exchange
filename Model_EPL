@@ -2,915 +2,326 @@ Option Explicit
 '==========================================================
 ' ОСНОВНАЯ ПРОЦЕДУРА
 '==========================================================
-
 Public Sub BuildCalendar()
-
     Dim filePath As String
     Dim sourceWB As Workbook
     Dim resultWS As Worksheet
-
     Dim initialFolder As String
-
     Dim oldScreenUpdating As Boolean
     Dim oldEnableEvents As Boolean
     Dim oldCalculation As XlCalculation
-
     On Error GoTo ErrorHandler
-
-
-    '------------------------------------------------------
-    ' Сохраняем текущие настройки Excel
-    '------------------------------------------------------
-
     oldScreenUpdating = Application.ScreenUpdating
     oldEnableEvents = Application.EnableEvents
     oldCalculation = Application.Calculation
-
-
     Application.ScreenUpdating = False
     Application.EnableEvents = False
     Application.Calculation = xlCalculationManual
-
-
-    '------------------------------------------------------
-    ' Папка по умолчанию
-    '------------------------------------------------------
-
     initialFolder = "\\am.ru\am_commons\App\Zeus\Issuers"
-
-
-    '------------------------------------------------------
-    ' Выбор исходного файла
-    '------------------------------------------------------
-
     filePath = SelectSourceFile(initialFolder)
-
-
-    If filePath = "" Then
-
-        GoTo CleanExit
-
-    End If
-
-
-    '------------------------------------------------------
-    ' Открываем исходный файл только для чтения
-    '------------------------------------------------------
-
-    Set sourceWB = Workbooks.Open( _
-                        Filename:=filePath, _
-                        ReadOnly:=True, _
-                        UpdateLinks:=False)
-
-
-    '------------------------------------------------------
-    ' Получаем лист Календарь
-    '------------------------------------------------------
-
+    If filePath = "" Then GoTo CleanExit
+    Set sourceWB = Workbooks.Open(Filename:=filePath, ReadOnly:=True, UpdateLinks:=False)
     Set resultWS = GetOrCreateCalendarSheet()
-
-
-    '------------------------------------------------------
-    ' Очищаем старые данные
-    '------------------------------------------------------
-
     ClearCalendarSheet resultWS
-
-
-    '------------------------------------------------------
-    ' Создаем заголовки
-    '------------------------------------------------------
-
     PrepareCalendarHeaders resultWS
-
-
-    '------------------------------------------------------
-    ' Обрабатываем EPL1
-    '------------------------------------------------------
-
-    ProcessEPLSheet _
-        sourceWB:=sourceWB, _
-        sheetName:="EPL1", _
-        resultWS:=resultWS
-
-
-    '------------------------------------------------------
-    ' Обрабатываем EPL2
-    '------------------------------------------------------
-
-    ProcessEPLSheet _
-        sourceWB:=sourceWB, _
-        sheetName:="EPL2", _
-        resultWS:=resultWS
-
-
-    '------------------------------------------------------
-    ' Форматирование
-    '------------------------------------------------------
-
+    ProcessEPLSheet sourceWB:=sourceWB, sheetName:="EPL1", resultWS:=resultWS
+    ProcessEPLSheet sourceWB:=sourceWB, sheetName:="EPL2", resultWS:=resultWS
     FormatCalendar resultWS
-
-
-    '------------------------------------------------------
-    ' Сортировка
-    '------------------------------------------------------
-
     SortCalendar resultWS
-
-
-    '------------------------------------------------------
-    ' Фильтр
-    '------------------------------------------------------
-
     AddCalendarFilter resultWS
-
-
-    '------------------------------------------------------
-    ' Показываем результат
-    '------------------------------------------------------
-
     resultWS.Activate
-
     resultWS.Range("A1").Select
-
-
-    '------------------------------------------------------
-    ' Закрываем исходный файл
-    '------------------------------------------------------
-
     sourceWB.Close SaveChanges:=False
-
     Set sourceWB = Nothing
-
-
 CleanExit:
-
     Application.ScreenUpdating = oldScreenUpdating
     Application.EnableEvents = oldEnableEvents
     Application.Calculation = oldCalculation
-
     Exit Sub
-
-
 ErrorHandler:
-
+    Dim errorNumber As Long
+    Dim errorDescription As String
+    errorNumber = Err.Number
+    errorDescription = Err.Description
     On Error Resume Next
-
     If Not sourceWB Is Nothing Then
-
         sourceWB.Close SaveChanges:=False
-
     End If
-
     Application.ScreenUpdating = oldScreenUpdating
     Application.EnableEvents = oldEnableEvents
     Application.Calculation = oldCalculation
-
     On Error GoTo 0
-
-
-    Err.Raise _
-        vbObjectError + 1000, _
-        "BuildCalendar", _
-        "Ошибка построения календаря: " & _
-        Err.Number & " - " & Err.Description
-
+    Err.Raise vbObjectError + 1000, "BuildCalendar", "Ошибка построения календаря: " & errorNumber & " - " & errorDescription
 End Sub
-
-
 '==========================================================
 ' ВЫБОР ФАЙЛА
 '==========================================================
-
-Private Function SelectSourceFile( _
-    ByVal initialFolder As String) As String
-
+Private Function SelectSourceFile(ByVal initialFolder As String) As String
     Dim fd As FileDialog
-
-
     On Error GoTo ErrorHandler
-
-
-    Set fd = Application.FileDialog( _
-                msoFileDialogFilePicker)
-
-
+    Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
-
         .Title = "Выберите файл с данными"
-
         .AllowMultiSelect = False
-
         .Filters.Clear
-
-        .Filters.Add _
-            "Excel files", _
-            "*.xlsx;*.xlsm;*.xls"
-
-
+        .Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
         If FolderExists(initialFolder) Then
-
-            .InitialFileName = _
-                initialFolder & "\"
-
+            .InitialFileName = initialFolder & "\"
         End If
-
-
         If .Show <> -1 Then
-
             SelectSourceFile = ""
-
             Exit Function
-
         End If
-
-
-        SelectSourceFile = _
-            .SelectedItems(1)
-
+        SelectSourceFile = .SelectedItems(1)
     End With
-
-
     Exit Function
-
-
 ErrorHandler:
-
-    Err.Raise _
-        vbObjectError + 1001, _
-        "SelectSourceFile", _
-        "Не удалось открыть диалог выбора файла: " & _
-        Err.Description
-
+    Err.Raise vbObjectError + 1001, "SelectSourceFile", "Не удалось открыть диалог выбора файла: " & Err.Description
 End Function
-
-
 '==========================================================
 ' ПРОВЕРКА ПАПКИ
 '==========================================================
-
-Private Function FolderExists( _
-    ByVal folderPath As String) As Boolean
-
+Private Function FolderExists(ByVal folderPath As String) As Boolean
     On Error Resume Next
-
-    FolderExists = _
-        (GetAttr(folderPath) And vbDirectory) = vbDirectory
-
+    FolderExists = (GetAttr(folderPath) And vbDirectory) = vbDirectory
     On Error GoTo 0
-
 End Function
-
-
 '==========================================================
 ' ПОЛУЧИТЬ / СОЗДАТЬ ЛИСТ КАЛЕНДАРЬ
 '==========================================================
-
 Private Function GetOrCreateCalendarSheet() As Worksheet
-
     Dim ws As Worksheet
-
-
     On Error Resume Next
-
-    Set ws = _
-        ThisWorkbook.Worksheets("Календарь")
-
+    Set ws = ThisWorkbook.Worksheets("Календарь")
     On Error GoTo 0
-
-
     If ws Is Nothing Then
-
-        Set ws = _
-            ThisWorkbook.Worksheets.Add( _
-                After:=ThisWorkbook.Worksheets( _
-                    ThisWorkbook.Worksheets.Count))
-
-
+        Set ws = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count))
         ws.Name = "Календарь"
-
     End If
-
-
     Set GetOrCreateCalendarSheet = ws
-
 End Function
-
-
 '==========================================================
 ' ОЧИСТИТЬ КАЛЕНДАРЬ
 '==========================================================
-
-Private Sub ClearCalendarSheet( _
-    ByVal ws As Worksheet)
-
+Private Sub ClearCalendarSheet(ByVal ws As Worksheet)
     If ws.AutoFilterMode Then
-
         ws.AutoFilterMode = False
-
     End If
-
-
     ws.Cells.Clear
-
 End Sub
-
-
 '==========================================================
 ' ЗАГОЛОВКИ КАЛЕНДАРЯ
 '==========================================================
-
-Private Sub PrepareCalendarHeaders( _
-    ByVal ws As Worksheet)
-
+Private Sub PrepareCalendarHeaders(ByVal ws As Worksheet)
     ws.Cells(1, 1).Value = "ISIN"
-
     ws.Cells(1, 2).Value = "Limit"
-
     ws.Cells(1, 3).Value = "LimitExpiration"
-
-    ws.Cells(1, 4).Value = _
-        "Дата вынесения вопроса"
-
+    ws.Cells(1, 4).Value = "Дата вынесения вопроса"
 End Sub
-
-
 '==========================================================
 ' ОБРАБОТКА EPL1 / EPL2
 '==========================================================
-
-Private Sub ProcessEPLSheet( _
-    ByVal sourceWB As Workbook, _
-    ByVal sheetName As String, _
-    ByVal resultWS As Worksheet)
-
+Private Sub ProcessEPLSheet(ByVal sourceWB As Workbook, ByVal sheetName As String, ByVal resultWS As Worksheet)
     Dim ws As Worksheet
-
     Dim colISIN As Long
     Dim colExpiration As Long
-
     Dim lastRow As Long
     Dim i As Long
-
     Dim isin As String
     Dim expirationValue As Variant
-
     Dim expirationDate As Date
     Dim questionDate As Date
-
     Dim resultRow As Long
-
-
-    '------------------------------------------------------
-    ' Получаем лист
-    '------------------------------------------------------
-
     Set ws = Nothing
-
     On Error Resume Next
-
     Set ws = sourceWB.Worksheets(sheetName)
-
     On Error GoTo 0
-
-
-    '------------------------------------------------------
-    ' Если лист не найден
-    '------------------------------------------------------
-
     If ws Is Nothing Then
-
-        Debug.Print _
-            "Лист '" & sheetName & "' не найден."
-
+        Debug.Print "Лист '" & sheetName & "' не найден."
         Exit Sub
-
     End If
-
-
-    '------------------------------------------------------
-    ' Ищем необходимые колонки
-    '------------------------------------------------------
-
     colISIN = FindHeaderColumn(ws, "ISIN")
-
     colExpiration = FindHeaderColumn(ws, "limitExpiration")
-
-
-    '------------------------------------------------------
-    ' Проверяем ISIN
-    '------------------------------------------------------
-
     If colISIN = 0 Then
-
-        Err.Raise _
-            vbObjectError + 1101, _
-            "ProcessEPLSheet", _
-            "На листе '" & sheetName & _
-            "' не найдена колонка 'ISIN'."
-
+        Err.Raise vbObjectError + 1101, "ProcessEPLSheet", "На листе '" & sheetName & "' не найдена колонка 'ISIN'."
     End If
-
-
-    '------------------------------------------------------
-    ' Проверяем limitExpiration
-    '------------------------------------------------------
-
     If colExpiration = 0 Then
-
-        Err.Raise _
-            vbObjectError + 1102, _
-            "ProcessEPLSheet", _
-            "На листе '" & sheetName & _
-            "' не найдена колонка 'limitExpiration'."
-
+        Err.Raise vbObjectError + 1102, "ProcessEPLSheet", "На листе '" & sheetName & "' не найдена колонка 'limitExpiration'."
     End If
-
-
-    '------------------------------------------------------
-    ' Последняя строка
-    '------------------------------------------------------
-
-    lastRow = _
-        GetLastDataRow( _
-            ws, _
-            colISIN, _
-            colExpiration)
-
-
-    '------------------------------------------------------
-    ' Обрабатываем строки
-    '------------------------------------------------------
-
+    lastRow = GetLastDataRow(ws, colISIN, colExpiration)
     For i = 2 To lastRow
-
-
-        '==================================================
-        ' 1. Сначала проверяем ISIN
-        '
-        ' Если ISIN отсутствует — это, например,
-        ' агрегированная строка EPL1.
-        '
-        ' Такую строку полностью пропускаем.
-        '==================================================
-
+        '--------------------------------------------------
+        ' Пропускаем строки без ISIN.
+        ' Это позволяет исключить агрегированные строки EPL1.
+        '--------------------------------------------------
         If IsError(ws.Cells(i, colISIN).Value) Then
-
             isin = ""
-
         Else
-
-            isin = Trim( _
-                CStr( _
-                    ws.Cells(i, colISIN).Value))
-
+            isin = Trim(CStr(ws.Cells(i, colISIN).Value))
         End If
-
-
+        If isin = "" Then GoTo NextRow
         '--------------------------------------------------
-        ' Если ISIN пустой — сразу следующая строка
+        ' Проверяем LimitExpiration.
         '--------------------------------------------------
-
-        If isin = "" Then
-
-            GoTo NextRow
-
-        End If
-
-
-        '==================================================
-        ' 2. Только для строк с ISIN смотрим
-        '    limitExpiration
-        '==================================================
-
-        expirationValue = _
-            ws.Cells(i, colExpiration).Value
-
-
+        expirationValue = ws.Cells(i, colExpiration).Value
+        If IsError(expirationValue) Then GoTo NextRow
+        If Not IsDate(expirationValue) Then GoTo NextRow
+        expirationDate = DateValue(expirationValue)
         '--------------------------------------------------
-        ' Нет даты — пропускаем
-        '--------------------------------------------------
-
-        If IsError(expirationValue) Then
-
-            GoTo NextRow
-
-        End If
-
-
-        If Not IsDate(expirationValue) Then
-
-            GoTo NextRow
-
-        End If
-
-
-        '==================================================
-        ' 3. Получаем дату окончания лимита
-        '==================================================
-
-        expirationDate = _
-            DateValue(expirationValue)
-
-
-        '==================================================
-        ' 4. Рассчитываем дату вынесения вопроса
-        '
-        ' Понедельник предыдущей недели относительно
+        ' Рассчитываем дату вынесения вопроса.
+        ' Это понедельник предыдущей недели относительно
         ' недели, в которой находится LimitExpiration.
-        '==================================================
-
-        questionDate = _
-            GetQuestionDate( _
-                expirationDate)
-
-
-        '==================================================
-        ' 5. Добавляем строку в календарь
-        '==================================================
-
-        resultRow = _
-            resultWS.Cells( _
-                resultWS.Rows.Count, _
-                1).End(xlUp).Row + 1
-
-
+        '--------------------------------------------------
+        questionDate = GetQuestionDate(expirationDate)
+        '--------------------------------------------------
+        ' Находим следующую свободную строку.
+        '--------------------------------------------------
+        resultRow = resultWS.Cells(resultWS.Rows.Count, 1).End(xlUp).Row + 1
         '--------------------------------------------------
         ' ISIN
         '--------------------------------------------------
-
-        resultWS.Cells( _
-            resultRow, _
-            1).Value = isin
-
-
+        resultWS.Cells(resultRow, 1).Value = isin
         '--------------------------------------------------
-        ' Limit
-        '
-        ' Здесь только источник:
-        ' EPL1 / EPL2
+        ' Limit = источник данных EPL1 / EPL2.
         '--------------------------------------------------
-
-        resultWS.Cells( _
-            resultRow, _
-            2).Value = sheetName
-
-
+        resultWS.Cells(resultRow, 2).Value = sheetName
         '--------------------------------------------------
         ' LimitExpiration
         '--------------------------------------------------
-
-        resultWS.Cells( _
-            resultRow, _
-            3).Value = expirationDate
-
-
+        resultWS.Cells(resultRow, 3).Value = expirationDate
         '--------------------------------------------------
         ' Дата вынесения вопроса
         '--------------------------------------------------
-
-        resultWS.Cells( _
-            resultRow, _
-            4).Value = questionDate
-
-
+        resultWS.Cells(resultRow, 4).Value = questionDate
 NextRow:
-
     Next i
-
 End Sub
-
 '==========================================================
 ' ПОИСК ЗАГОЛОВКА
 '==========================================================
-
-Private Function FindHeaderColumn( _
-    ByVal ws As Worksheet, _
-    ByVal headerName As String) As Long
-
+Private Function FindHeaderColumn(ByVal ws As Worksheet, ByVal headerName As String) As Long
     Dim lastColumn As Long
-
     Dim col As Long
-
     Dim currentHeader As String
-
-
-    lastColumn = _
-        ws.Cells( _
-            1, _
-            ws.Columns.Count).End(xlToLeft).Column
-
-
+    lastColumn = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
     For col = 1 To lastColumn
-
-        currentHeader = _
-            Trim( _
-                CStr( _
-                    ws.Cells( _
-                        1, _
-                        col).Value))
-
-
-        If StrComp( _
-                currentHeader, _
-                headerName, _
-                vbTextCompare) = 0 Then
-
-            FindHeaderColumn = col
-
-            Exit Function
-
+        If Not IsError(ws.Cells(1, col).Value) Then
+            currentHeader = Trim(CStr(ws.Cells(1, col).Value))
+            If StrComp(currentHeader, headerName, vbTextCompare) = 0 Then
+                FindHeaderColumn = col
+                Exit Function
+            End If
         End If
-
     Next col
-
-
     FindHeaderColumn = 0
-
 End Function
-
-
 '==========================================================
 ' ПОСЛЕДНЯЯ СТРОКА
 '==========================================================
-
-Private Function GetLastDataRow( _
-    ByVal ws As Worksheet, _
-    ByVal col1 As Long, _
-    ByVal col2 As Long) As Long
-
+Private Function GetLastDataRow(ByVal ws As Worksheet, ByVal col1 As Long, ByVal col2 As Long) As Long
     Dim last1 As Long
     Dim last2 As Long
-
-
-    last1 = _
-        ws.Cells( _
-            ws.Rows.Count, _
-            col1).End(xlUp).Row
-
-
-    last2 = _
-        ws.Cells( _
-            ws.Rows.Count, _
-            col2).End(xlUp).Row
-
-
-    GetLastDataRow = _
-        Application.Max( _
-            last1, _
-            last2)
-
+    last1 = ws.Cells(ws.Rows.Count, col1).End(xlUp).Row
+    last2 = ws.Cells(ws.Rows.Count, col2).End(xlUp).Row
+    GetLastDataRow = Application.Max(last1, last2)
 End Function
-
-
 '==========================================================
 ' ДАТА ВЫНЕСЕНИЯ ВОПРОСА
 '==========================================================
-
-Private Function GetQuestionDate( _
-    ByVal expirationDate As Date) As Date
-
+Private Function GetQuestionDate(ByVal expirationDate As Date) As Date
     Dim expirationWeekMonday As Date
-
-
-    '------------------------------------------------------
-    ' Находим понедельник недели LimitExpiration
-    '------------------------------------------------------
-
-    expirationWeekMonday = _
-        expirationDate - _
-        Weekday( _
-            expirationDate, _
-            vbMonday) + 1
-
-
-    '------------------------------------------------------
-    ' Берем понедельник предыдущей недели
-    '------------------------------------------------------
-
-    GetQuestionDate = _
-        DateAdd( _
-            "d", _
-            -7, _
-            expirationWeekMonday)
-
+    expirationWeekMonday = expirationDate - Weekday(expirationDate, vbMonday) + 1
+    GetQuestionDate = DateAdd("d", -7, expirationWeekMonday)
 End Function
-
-
 '==========================================================
 ' ФОРМАТИРОВАНИЕ
 '==========================================================
-
-Private Sub FormatCalendar( _
-    ByVal ws As Worksheet)
-
+Private Sub FormatCalendar(ByVal ws As Worksheet)
     Dim lastRow As Long
-
-
-    lastRow = _
-        ws.Cells( _
-            ws.Rows.Count, _
-            1).End(xlUp).Row
-
-
+    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
     If lastRow < 1 Then Exit Sub
-
-
     '------------------------------------------------------
     ' Заголовок
     '------------------------------------------------------
-
     With ws.Range("A1:D1")
-
         .Font.Bold = True
-
         .HorizontalAlignment = xlCenter
-
         .VerticalAlignment = xlCenter
-
     End With
-
-
     '------------------------------------------------------
     ' Формат дат
     '------------------------------------------------------
-
     If lastRow >= 2 Then
-
-        ws.Range( _
-            "C2:C" & lastRow).NumberFormat = _
-                "dd.mm.yyyy"
-
-
-        ws.Range( _
-            "D2:D" & lastRow).NumberFormat = _
-                "dd.mm.yyyy"
-
+        ws.Range("C2:C" & lastRow).NumberFormat = "dd.mm.yyyy"
+        ws.Range("D2:D" & lastRow).NumberFormat = "dd.mm.yyyy"
     End If
-
-
     '------------------------------------------------------
     ' Ширина колонок
     '------------------------------------------------------
-
     ws.Columns("A").ColumnWidth = 20
-
     ws.Columns("B").ColumnWidth = 12
-
     ws.Columns("C").ColumnWidth = 20
-
     ws.Columns("D").ColumnWidth = 25
-
-
     '------------------------------------------------------
     ' Границы
     '------------------------------------------------------
-
     If lastRow >= 2 Then
-
-        With ws.Range( _
-                "A1:D" & lastRow).Borders
-
+        With ws.Range("A1:D" & lastRow).Borders
             .LineStyle = xlContinuous
-
             .Weight = xlThin
-
         End With
-
     End If
-
-
     '------------------------------------------------------
     ' Закрепление первой строки
     '------------------------------------------------------
-
     ws.Activate
-
     ActiveWindow.SplitRow = 1
-
     ActiveWindow.FreezePanes = True
-
 End Sub
-
-
 '==========================================================
 ' СОРТИРОВКА
 '==========================================================
-
-Private Sub SortCalendar( _
-    ByVal ws As Worksheet)
-
+Private Sub SortCalendar(ByVal ws As Worksheet)
     Dim lastRow As Long
-
-
-    lastRow = _
-        ws.Cells( _
-            ws.Rows.Count, _
-            1).End(xlUp).Row
-
-
+    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
     If lastRow <= 2 Then Exit Sub
-
-
     With ws.Sort
-
         .SortFields.Clear
-
-
         '--------------------------------------------------
         ' 1. Дата вынесения вопроса
         '--------------------------------------------------
-
-        .SortFields.Add _
-            Key:=ws.Range( _
-                "D2:D" & lastRow), _
-            SortOn:=xlSortOnValues, _
-            Order:=xlAscending, _
-            DataOption:=xlSortNormal
-
-
+        .SortFields.Add Key:=ws.Range("D2:D" & lastRow), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
         '--------------------------------------------------
         ' 2. LimitExpiration
         '--------------------------------------------------
-
-        .SortFields.Add _
-            Key:=ws.Range( _
-                "C2:C" & lastRow), _
-            SortOn:=xlSortOnValues, _
-            Order:=xlAscending, _
-            DataOption:=xlSortNormal
-
-
+        .SortFields.Add Key:=ws.Range("C2:C" & lastRow), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
         '--------------------------------------------------
         ' 3. ISIN
         '--------------------------------------------------
-
-        .SortFields.Add _
-            Key:=ws.Range( _
-                "A2:A" & lastRow), _
-            SortOn:=xlSortOnValues, _
-            Order:=xlAscending, _
-            DataOption:=xlSortNormal
-
-
-        .SetRange _
-            ws.Range( _
-                "A1:D" & lastRow)
-
-
+        .SortFields.Add Key:=ws.Range("A2:A" & lastRow), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
+        .SetRange ws.Range("A1:D" & lastRow)
         .Header = xlYes
-
         .MatchCase = False
-
         .Orientation = xlTopToBottom
-
         .Apply
-
     End With
-
 End Sub
-
-
 '==========================================================
 ' AUTOFILTER
 '==========================================================
-
-Private Sub AddCalendarFilter( _
-    ByVal ws As Worksheet)
-
+Private Sub AddCalendarFilter(ByVal ws As Worksheet)
     Dim lastRow As Long
-
-
-    lastRow = _
-        ws.Cells( _
-            ws.Rows.Count, _
-            1).End(xlUp).Row
-
-
+    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
     If lastRow >= 1 Then
-
-
         If ws.AutoFilterMode Then
-
             ws.AutoFilterMode = False
-
         End If
-
-
-        ws.Range( _
-            "A1:D" & lastRow).AutoFilter
-
+        ws.Range("A1:D" & lastRow).AutoFilter
     End If
-
 End Sub
-
-
 '==========================================================
 ' ЗАПУСК USERFORM
 '==========================================================
-
 Public Sub ShowEPLCalendar()
-
     frmMain.Show
-
 End Sub
