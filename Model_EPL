@@ -1,0 +1,877 @@
+```vb
+Option Explicit
+
+
+'==========================================================
+' ОСНОВНАЯ ПРОЦЕДУРА
+'==========================================================
+
+Public Sub BuildCalendar()
+
+    Dim filePath As String
+    Dim sourceWB As Workbook
+    Dim resultWS As Worksheet
+
+    Dim initialFolder As String
+
+    Dim oldScreenUpdating As Boolean
+    Dim oldEnableEvents As Boolean
+    Dim oldCalculation As XlCalculation
+
+    On Error GoTo ErrorHandler
+
+    '------------------------------------------------------
+    ' Сохраняем настройки Excel
+    '------------------------------------------------------
+
+    oldScreenUpdating = Application.ScreenUpdating
+    oldEnableEvents = Application.EnableEvents
+    oldCalculation = Application.Calculation
+
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    Application.Calculation = xlCalculationManual
+
+
+    '------------------------------------------------------
+    ' Папка по умолчанию
+    '------------------------------------------------------
+
+    initialFolder = "\\am.ru\am_commons\App\Zeus\Issuers"
+
+
+    '------------------------------------------------------
+    ' Выбираем исходный файл
+    '------------------------------------------------------
+
+    filePath = SelectSourceFile(initialFolder)
+
+    If filePath = "" Then
+
+        GoTo CleanExit
+
+    End If
+
+
+    '------------------------------------------------------
+    ' Открываем исходный файл только для чтения
+    '------------------------------------------------------
+
+    Set sourceWB = Workbooks.Open( _
+                        Filename:=filePath, _
+                        ReadOnly:=True, _
+                        UpdateLinks:=False)
+
+
+    '------------------------------------------------------
+    ' Получаем лист результата
+    '------------------------------------------------------
+
+    Set resultWS = GetOrCreateCalendarSheet()
+
+
+    '------------------------------------------------------
+    ' Очищаем старый календарь
+    '------------------------------------------------------
+
+    ClearCalendarSheet resultWS
+
+
+    '------------------------------------------------------
+    ' Создаем заголовки
+    '------------------------------------------------------
+
+    PrepareCalendarHeaders resultWS
+
+
+    '------------------------------------------------------
+    ' Загружаем EPL1
+    '------------------------------------------------------
+
+    ProcessEPLSheet _
+        sourceWB:=sourceWB, _
+        sheetName:="EPL1", _
+        resultWS:=resultWS
+
+
+    '------------------------------------------------------
+    ' Загружаем EPL2
+    '------------------------------------------------------
+
+    ProcessEPLSheet _
+        sourceWB:=sourceWB, _
+        sheetName:="EPL2", _
+        resultWS:=resultWS
+
+
+    '------------------------------------------------------
+    ' Форматируем результат
+    '------------------------------------------------------
+
+    FormatCalendar resultWS
+
+
+    '------------------------------------------------------
+    ' Сортируем
+    '------------------------------------------------------
+
+    SortCalendar resultWS
+
+
+    '------------------------------------------------------
+    ' Добавляем автофильтр
+    '------------------------------------------------------
+
+    AddCalendarFilter resultWS
+
+
+    '------------------------------------------------------
+    ' Активируем лист результата
+    '------------------------------------------------------
+
+    resultWS.Activate
+
+    resultWS.Range("A1").Select
+
+
+    '------------------------------------------------------
+    ' Закрываем исходный файл без сохранения
+    '------------------------------------------------------
+
+    sourceWB.Close SaveChanges:=False
+    Set sourceWB = Nothing
+
+
+CleanExit:
+
+    Application.ScreenUpdating = oldScreenUpdating
+    Application.EnableEvents = oldEnableEvents
+    Application.Calculation = oldCalculation
+
+    Exit Sub
+
+
+ErrorHandler:
+
+    On Error Resume Next
+
+    If Not sourceWB Is Nothing Then
+        sourceWB.Close SaveChanges:=False
+    End If
+
+    Application.ScreenUpdating = oldScreenUpdating
+    Application.EnableEvents = oldEnableEvents
+    Application.Calculation = oldCalculation
+
+    On Error GoTo 0
+
+    Err.Raise _
+        vbObjectError + 1000, _
+        "BuildCalendar", _
+        "Ошибка построения календаря: " & _
+        Err.Number & " - " & Err.Description
+
+End Sub
+
+
+'==========================================================
+' ВЫБОР ФАЙЛА
+'==========================================================
+
+Private Function SelectSourceFile( _
+    ByVal initialFolder As String) As String
+
+    Dim fd As FileDialog
+
+    On Error GoTo ErrorHandler
+
+    Set fd = Application.FileDialog(msoFileDialogFilePicker)
+
+    With fd
+
+        .Title = "Выберите файл с данными"
+
+        .AllowMultiSelect = False
+
+        .Filters.Clear
+
+        .Filters.Add _
+            "Excel files", _
+            "*.xlsx;*.xlsm;*.xls"
+
+        If FolderExists(initialFolder) Then
+
+            .InitialFileName = initialFolder & "\"
+
+        End If
+
+        If .Show <> -1 Then
+
+            SelectSourceFile = ""
+
+            Exit Function
+
+        End If
+
+        SelectSourceFile = .SelectedItems(1)
+
+    End With
+
+    Exit Function
+
+
+ErrorHandler:
+
+    Err.Raise _
+        vbObjectError + 1001, _
+        "SelectSourceFile", _
+        "Не удалось открыть диалог выбора файла: " & _
+        Err.Description
+
+End Function
+
+
+'==========================================================
+' ПРОВЕРКА СУЩЕСТВОВАНИЯ ПАПКИ
+'==========================================================
+
+Private Function FolderExists( _
+    ByVal folderPath As String) As Boolean
+
+    On Error Resume Next
+
+    FolderExists = _
+        (GetAttr(folderPath) And vbDirectory) = vbDirectory
+
+    On Error GoTo 0
+
+End Function
+
+
+'==========================================================
+' СОЗДАНИЕ / ПОЛУЧЕНИЕ ЛИСТА КАЛЕНДАРЯ
+'==========================================================
+
+Private Function GetOrCreateCalendarSheet() As Worksheet
+
+    Dim ws As Worksheet
+
+    On Error Resume Next
+
+    Set ws = ThisWorkbook.Worksheets("Календарь")
+
+    On Error GoTo 0
+
+
+    If ws Is Nothing Then
+
+        Set ws = ThisWorkbook.Worksheets.Add( _
+                    After:=ThisWorkbook.Worksheets( _
+                        ThisWorkbook.Worksheets.Count))
+
+        ws.Name = "Календарь"
+
+    End If
+
+
+    Set GetOrCreateCalendarSheet = ws
+
+End Function
+
+
+'==========================================================
+' ОЧИСТКА КАЛЕНДАРЯ
+'==========================================================
+
+Private Sub ClearCalendarSheet( _
+    ByVal ws As Worksheet)
+
+    ws.Cells.Clear
+
+End Sub
+
+
+'==========================================================
+' ЗАГОЛОВКИ
+'==========================================================
+
+Private Sub PrepareCalendarHeaders( _
+    ByVal ws As Worksheet)
+
+    ws.Cells(1, 1).Value = "ISIN"
+
+    ws.Cells(1, 2).Value = "Limit (EPL1/EPL2)"
+
+    ws.Cells(1, 3).Value = "LimitExpiration"
+
+    ws.Cells(1, 4).Value = "Дата вынесения вопроса"
+
+End Sub
+
+
+'==========================================================
+' ОБРАБОТКА EPL1 / EPL2
+'==========================================================
+
+Private Sub ProcessEPLSheet( _
+    ByVal sourceWB As Workbook, _
+    ByVal sheetName As String, _
+    ByVal resultWS As Worksheet)
+
+    Dim ws As Worksheet
+
+    Dim colISIN As Long
+    Dim colLimit As Long
+    Dim colExpiration As Long
+
+    Dim lastRow As Long
+
+    Dim i As Long
+
+    Dim isin As String
+    Dim limitValue As Variant
+    Dim expirationValue As Variant
+
+    Dim expirationDate As Date
+    Dim questionDate As Date
+
+    Dim resultRow As Long
+
+
+    '------------------------------------------------------
+    ' Получаем лист
+    '------------------------------------------------------
+
+    Set ws = Nothing
+
+    On Error Resume Next
+
+    Set ws = sourceWB.Worksheets(sheetName)
+
+    On Error GoTo 0
+
+
+    '------------------------------------------------------
+    ' Если листа нет
+    '------------------------------------------------------
+
+    If ws Is Nothing Then
+
+        Debug.Print _
+            "Лист " & sheetName & " не найден."
+
+        Exit Sub
+
+    End If
+
+
+    '------------------------------------------------------
+    ' Ищем необходимые колонки
+    '------------------------------------------------------
+
+    colISIN = FindHeaderColumn(ws, "ISIN")
+
+    colLimit = FindHeaderColumn(ws, "Limit")
+
+    colExpiration = FindHeaderColumn(ws, "limitExpiration")
+
+
+    '------------------------------------------------------
+    ' Проверяем колонки
+    '------------------------------------------------------
+
+    If colISIN = 0 Then
+
+        Err.Raise _
+            vbObjectError + 1101, _
+            "ProcessEPLSheet", _
+            "На листе '" & sheetName & _
+            "' не найдена колонка 'ISIN'."
+
+    End If
+
+
+    If colLimit = 0 Then
+
+        Err.Raise _
+            vbObjectError + 1102, _
+            "ProcessEPLSheet", _
+            "На листе '" & sheetName & _
+            "' не найдена колонка 'Limit'."
+
+    End If
+
+
+    If colExpiration = 0 Then
+
+        Err.Raise _
+            vbObjectError + 1103, _
+            "ProcessEPLSheet", _
+            "На листе '" & sheetName & _
+            "' не найдена колонка 'limitExpiration'."
+
+    End If
+
+
+    '------------------------------------------------------
+    ' Последняя строка
+    '------------------------------------------------------
+
+    lastRow = GetLastDataRow( _
+                    ws, _
+                    colISIN, _
+                    colLimit, _
+                    colExpiration)
+
+
+    '------------------------------------------------------
+    ' Обрабатываем строки
+    '------------------------------------------------------
+
+    For i = 2 To lastRow
+
+
+        '--------------------------------------------------
+        ' ISIN
+        '--------------------------------------------------
+
+        isin = Trim( _
+            CStr(ws.Cells(i, colISIN).Value))
+
+
+        If isin <> "" Then
+
+
+            '----------------------------------------------
+            ' Limit
+            '----------------------------------------------
+
+            limitValue = ws.Cells(i, colLimit).Value
+
+
+            '----------------------------------------------
+            ' LimitExpiration
+            '----------------------------------------------
+
+            expirationValue = _
+                ws.Cells(i, colExpiration).Value
+
+
+            '----------------------------------------------
+            ' Проверяем дату
+            '----------------------------------------------
+
+            If IsDate(expirationValue) Then
+
+
+                expirationDate = _
+                    DateValue(expirationValue)
+
+
+                '------------------------------------------
+                ' Дата вынесения вопроса
+                '
+                ' Понедельник предыдущей недели
+                ' относительно недели expiration
+                '------------------------------------------
+
+                questionDate = _
+                    GetQuestionDate(expirationDate)
+
+
+                '------------------------------------------
+                ' Следующая строка результата
+                '------------------------------------------
+
+                resultRow = _
+                    resultWS.Cells( _
+                        resultWS.Rows.Count, 1) _
+                        .End(xlUp).Row + 1
+
+
+                '------------------------------------------
+                ' ISIN
+                '------------------------------------------
+
+                resultWS.Cells( _
+                    resultRow, 1).Value = isin
+
+
+                '------------------------------------------
+                ' Limit + EPL
+                '------------------------------------------
+
+                resultWS.Cells( _
+                    resultRow, 2).Value = _
+                        FormatLimitValue(limitValue) & _
+                        " (" & sheetName & ")"
+
+
+                '------------------------------------------
+                ' LimitExpiration
+                '------------------------------------------
+
+                resultWS.Cells( _
+                    resultRow, 3).Value = _
+                        expirationDate
+
+
+                '------------------------------------------
+                ' Дата вынесения вопроса
+                '------------------------------------------
+
+                resultWS.Cells( _
+                    resultRow, 4).Value = _
+                        questionDate
+
+            End If
+
+        End If
+
+    Next i
+
+End Sub
+
+
+'==========================================================
+' ПОИСК КОЛОНКИ ПО ЗАГОЛОВКУ
+'==========================================================
+
+Private Function FindHeaderColumn( _
+    ByVal ws As Worksheet, _
+    ByVal headerName As String) As Long
+
+    Dim lastColumn As Long
+
+    Dim col As Long
+
+    Dim currentHeader As String
+
+
+    lastColumn = _
+        ws.Cells( _
+            1, _
+            ws.Columns.Count).End(xlToLeft).Column
+
+
+    For col = 1 To lastColumn
+
+        currentHeader = _
+            Trim(CStr(ws.Cells(1, col).Value))
+
+
+        If StrComp( _
+                currentHeader, _
+                headerName, _
+                vbTextCompare) = 0 Then
+
+            FindHeaderColumn = col
+
+            Exit Function
+
+        End If
+
+    Next col
+
+
+    FindHeaderColumn = 0
+
+End Function
+
+
+'==========================================================
+' ПОСЛЕДНЯЯ СТРОКА
+'==========================================================
+
+Private Function GetLastDataRow( _
+    ByVal ws As Worksheet, _
+    ByVal col1 As Long, _
+    ByVal col2 As Long, _
+    ByVal col3 As Long) As Long
+
+    Dim last1 As Long
+    Dim last2 As Long
+    Dim last3 As Long
+
+
+    last1 = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            col1).End(xlUp).Row
+
+
+    last2 = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            col2).End(xlUp).Row
+
+
+    last3 = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            col3).End(xlUp).Row
+
+
+    GetLastDataRow = _
+        Application.Max( _
+            last1, _
+            last2, _
+            last3)
+
+End Function
+
+
+'==========================================================
+' ДАТА ВЫНЕСЕНИЯ ВОПРОСА
+'==========================================================
+
+Private Function GetQuestionDate( _
+    ByVal expirationDate As Date) As Date
+
+    Dim expirationWeekMonday As Date
+
+    ' Понедельник недели, в которую попадает
+    ' LimitExpiration
+
+    expirationWeekMonday = _
+        expirationDate - _
+        Weekday(expirationDate, vbMonday) + 1
+
+
+    ' Понедельник предыдущей недели
+
+    GetQuestionDate = _
+        DateAdd( _
+            "d", _
+            -7, _
+            expirationWeekMonday)
+
+End Function
+
+
+'==========================================================
+' ФОРМАТИРОВАНИЕ LIMIT
+'==========================================================
+
+Private Function FormatLimitValue( _
+    ByVal value As Variant) As String
+
+    If IsEmpty(value) Or IsNull(value) Then
+
+        FormatLimitValue = ""
+
+    Else
+
+        FormatLimitValue = CStr(value)
+
+    End If
+
+End Function
+
+
+'==========================================================
+' ФОРМАТИРОВАНИЕ КАЛЕНДАРЯ
+'==========================================================
+
+Private Sub FormatCalendar( _
+    ByVal ws As Worksheet)
+
+    Dim lastRow As Long
+
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, 1).End(xlUp).Row
+
+
+    If lastRow < 1 Then Exit Sub
+
+
+    '------------------------------------------------------
+    ' Заголовки
+    '------------------------------------------------------
+
+    With ws.Range("A1:D1")
+
+        .Font.Bold = True
+
+        .HorizontalAlignment = xlCenter
+
+        .VerticalAlignment = xlCenter
+
+    End With
+
+
+    '------------------------------------------------------
+    ' Даты
+    '------------------------------------------------------
+
+    If lastRow >= 2 Then
+
+        ws.Range( _
+            "C2:C" & lastRow).NumberFormat = _
+                "dd.mm.yyyy"
+
+        ws.Range( _
+            "D2:D" & lastRow).NumberFormat = _
+                "dd.mm.yyyy"
+
+    End If
+
+
+    '------------------------------------------------------
+    ' Ширина колонок
+    '------------------------------------------------------
+
+    ws.Columns("A").ColumnWidth = 18
+
+    ws.Columns("B").ColumnWidth = 25
+
+    ws.Columns("C").ColumnWidth = 18
+
+    ws.Columns("D").ColumnWidth = 25
+
+
+    '------------------------------------------------------
+    ' Границы
+    '------------------------------------------------------
+
+    If lastRow >= 2 Then
+
+        With ws.Range("A1:D" & lastRow).Borders
+
+            .LineStyle = xlContinuous
+
+            .Weight = xlThin
+
+        End With
+
+    End If
+
+
+    '------------------------------------------------------
+    ' Закрепляем заголовок
+    '------------------------------------------------------
+
+    ws.Activate
+
+    ActiveWindow.SplitRow = 1
+
+    ActiveWindow.FreezePanes = True
+
+End Sub
+
+
+'==========================================================
+' СОРТИРОВКА
+'==========================================================
+
+Private Sub SortCalendar( _
+    ByVal ws As Worksheet)
+
+    Dim lastRow As Long
+
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, 1).End(xlUp).Row
+
+
+    If lastRow <= 2 Then Exit Sub
+
+
+    With ws.Sort
+
+        .SortFields.Clear
+
+
+        '--------------------------------------------------
+        ' Сначала дата вынесения вопроса
+        '--------------------------------------------------
+
+        .SortFields.Add _
+            Key:=ws.Range("D2:D" & lastRow), _
+            SortOn:=xlSortOnValues, _
+            Order:=xlAscending, _
+            DataOption:=xlSortNormal
+
+
+        '--------------------------------------------------
+        ' Потом LimitExpiration
+        '--------------------------------------------------
+
+        .SortFields.Add _
+            Key:=ws.Range("C2:C" & lastRow), _
+            SortOn:=xlSortOnValues, _
+            Order:=xlAscending, _
+            DataOption:=xlSortNormal
+
+
+        '--------------------------------------------------
+        ' Потом ISIN
+        '--------------------------------------------------
+
+        .SortFields.Add _
+            Key:=ws.Range("A2:A" & lastRow), _
+            SortOn:=xlSortOnValues, _
+            Order:=xlAscending, _
+            DataOption:=xlSortNormal
+
+
+        .SetRange ws.Range("A1:D" & lastRow)
+
+        .Header = xlYes
+
+        .MatchCase = False
+
+        .Orientation = xlTopToBottom
+
+        .Apply
+
+    End With
+
+End Sub
+
+
+'==========================================================
+' AUTOFILTER
+'==========================================================
+
+Private Sub AddCalendarFilter( _
+    ByVal ws As Worksheet)
+
+    Dim lastRow As Long
+
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, 1).End(xlUp).Row
+
+
+    If lastRow >= 1 Then
+
+        If ws.AutoFilterMode Then
+
+            ws.AutoFilterMode = False
+
+        End If
+
+
+        ws.Range( _
+            "A1:D" & lastRow).AutoFilter
+
+    End If
+
+End Sub
+
+
+'==========================================================
+' ПОКАЗ USERFORM
+'==========================================================
+
+Public Sub ShowEPLCalendar()
+
+    frmMain.Show
+
+End Sub
+```
