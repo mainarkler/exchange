@@ -16,3 +16,10 @@ End Sub
 Private Sub cmdBuildReport_Click()
 
 End Sub
+Private Sub cmdBuildReport_Click()
+    On Error GoTo ErrorHandler
+    BuildLimitRequest
+    Exit Sub
+ErrorHandler:
+   
+End Sub
