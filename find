@@ -1077,6 +1077,7 @@ Private Sub CommandButton3_Click()
     DebugLog "T -> исходная дата - 7 дней + 1 год"
     DebugLog "J, M, S остаются нетронутыми."
     DebugLog "========================================"
+    WriteAggregatedIssuerTable ws
     Unload Me
     Exit Sub
 ErrorHandler:
@@ -1113,3 +1114,154 @@ Private Sub UserForm_Terminate()
     Application.ScreenUpdating = True
     On Error GoTo 0
 End Sub
+Private Sub WriteAggregatedIssuerTable(ByVal ws As Worksheet)
+    Dim oldLastRow As Long
+    Dim lastRow As Long
+    Dim c As Long
+    Dim r As Long
+    Dim issuer As Variant
+    Dim issuerValue As String
+    Dim zeusCode As String
+    Dim codeValue As String
+    Dim countryValue As String
+    Dim industryValue As String
+    Dim found As Boolean
+    DebugLog "========================================"
+    DebugLog "ФОРМИРОВАНИЕ АГРЕГИРОВАННОЙ ТАБЛИЦЫ Y:AD"
+    oldLastRow = 5
+    For c = 25 To 30
+        lastRow = ws.Cells(ws.Rows.Count, c).End(xlUp).Row
+        If lastRow > oldLastRow Then oldLastRow = lastRow
+    Next c
+    If oldLastRow >= 5 Then
+        ws.Range("Y5:AD" & oldLastRow).ClearContents
+    End If
+    r = 5
+    If SelectedIssuers Is Nothing Then
+        DebugLog "SelectedIssuers не инициализирован."
+        Exit Sub
+    End If
+    If SelectedIssuers.Count = 0 Then
+        DebugLog "Нет выбранных Issuer."
+        Exit Sub
+    End If
+    For Each issuer In SelectedIssuers.Keys
+        issuerValue = CStr(issuer)
+        zeusCode = ""
+        codeValue = ""
+        countryValue = ""
+        industryValue = ""
+        found = GetAggregatedCLCREDInfo(issuerValue, zeusCode, codeValue, countryValue, industryValue)
+        ws.Cells(r, "Y").Value = SafeOutputValue(issuerValue)
+        ws.Cells(r, "Z").Value = SafeOutputValue(zeusCode)
+        ws.Cells(r, "AA").Value = SafeOutputValue(codeValue)
+        ws.Cells(r, "AB").Value = SafeOutputValue(countryValue)
+        ws.Cells(r, "AC").Value = SafeOutputValue(industryValue)
+        ws.Cells(r, "AD").Value = "-"
+        DebugLog "Строка " & r & ": Issuer=[" & issuerValue & "]"
+        DebugLog "  ZeusCode=[" & zeusCode & "]"
+        DebugLog "  Code=[" & codeValue & "]"
+        DebugLog "  Страна=[" & countryValue & "]"
+        DebugLog "  Отрасль=[" & industryValue & "]"
+        If found Then
+            DebugLog "  Источник найден."
+        Else
+            DebugLog "  Источник CLCRED не найден."
+        End If
+        r = r + 1
+    Next issuer
+    DebugLog "Агрегированная таблица Y:AD сформирована."
+    DebugLog "Количество строк = " & (r - 5)
+    DebugLog "========================================"
+End Sub
+Private Function GetAggregatedCLCREDInfo(ByVal issuer As String, ByRef zeusCode As String, ByRef codeValue As String, ByRef countryValue As String, ByRef industryValue As String) As Boolean
+    If SheetExists("CLCRED2", SourceWB) Then
+        If GetCLCREDInfoFromSheet "CLCRED2", issuer, zeusCode, codeValue, countryValue, industryValue Then
+            DebugLog "Issuer [" & issuer & "] взят из CLCRED2."
+            GetAggregatedCLCREDInfo = True
+            Exit Function
+        End If
+    End If
+    If SheetExists("CLCRED1", SourceWB) Then
+        If GetCLCREDInfoFromSheet "CLCRED1", issuer, zeusCode, codeValue, countryValue, industryValue Then
+            DebugLog "Issuer [" & issuer & "] взят из CLCRED1."
+            GetAggregatedCLCREDInfo = True
+            Exit Function
+        End If
+    End If
+    GetAggregatedCLCREDInfo = False
+End Function
+Private Function GetCLCREDInfoFromSheet(ByVal sheetName As String, ByVal issuer As String, ByRef zeusCode As String, ByRef codeValue As String, ByRef countryValue As String, ByRef industryValue As String) As Boolean
+    Dim ws As Worksheet
+    Dim issuerCol As Long
+    Dim zeusCodeCol As Long
+    Dim codeCol As Long
+    Dim countryCol As Long
+    Dim industryCol As Long
+    Dim assetCol As Long
+    Dim isinCol As Long
+    Dim tickerCol As Long
+    Dim lastRow As Long
+    Dim r As Long
+    Dim currentIssuer As String
+    On Error GoTo ErrorHandler
+    Set ws = SourceWB.Worksheets(sheetName)
+    issuerCol = GetHeaderColumn(ws, "Issuer")
+    zeusCodeCol = GetHeaderColumn(ws, "ZeusCode")
+    codeCol = GetHeaderColumn(ws, "Code")
+    countryCol = GetHeaderColumn(ws, "Страна")
+    industryCol = GetHeaderColumn(ws, "Отрасль")
+    assetCol = GetHeaderColumn(ws, "Asset")
+    isinCol = GetHeaderColumn(ws, "ISIN")
+    tickerCol = GetHeaderColumn(ws, "ticker")
+    DebugLog "----------------------------------------"
+    DebugLog "ПОИСК АГРЕГИРОВАННОЙ СТРОКИ: " & sheetName
+    DebugLog "Issuer = [" & issuer & "]"
+    DebugLog "IssuerCol = " & issuerCol
+    DebugLog "ZeusCodeCol = " & zeusCodeCol
+    DebugLog "CodeCol = " & codeCol
+    DebugLog "СтранаCol = " & countryCol
+    DebugLog "ОтрасльCol = " & industryCol
+    If issuerCol = 0 Then
+        DebugLog "ОШИБКА: Issuer не найден."
+        Exit Function
+    End If
+    If assetCol = 0 Or isinCol = 0 Or tickerCol = 0 Then
+        DebugLog "ОШИБКА: не найдены Asset, ISIN или ticker."
+        Exit Function
+    End If
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).Row
+    For r = 2 To lastRow
+        currentIssuer = Trim$(GetCellValue(ws, r, issuerCol))
+        If StrComp(currentIssuer, Trim$(issuer), vbTextCompare) = 0 Then
+            If IsAggregateRow(ws, r, assetCol, isinCol, tickerCol) Then
+                If zeusCodeCol > 0 Then zeusCode = GetCellValue(ws, r, zeusCodeCol)
+                If codeCol > 0 Then codeValue = GetCellValue(ws, r, codeCol)
+                If countryCol > 0 Then countryValue = GetCellValue(ws, r, countryCol)
+                If industryCol > 0 Then industryValue = GetCellValue(ws, r, industryCol)
+                DebugLog "АГРЕГИРОВАННАЯ СТРОКА НАЙДЕНА: " & sheetName & ", строка " & r
+                GetCLCREDInfoFromSheet = True
+                Exit Function
+            End If
+        End If
+    Next r
+    DebugLog "Агрегированная строка не найдена в " & sheetName
+    Exit Function
+ErrorHandler:
+    DebugLog "ОШИБКА GetCLCREDInfoFromSheet"
+    DebugLog "Sheet = " & sheetName
+    DebugLog "Issuer = [" & issuer & "]"
+    DebugLog "Err.Number = " & Err.Number
+    DebugLog "Err.Description = " & Err.Description
+End Function
+Private Function SafeOutputValue(ByVal value As Variant) As String
+    If IsError(value) Then
+        SafeOutputValue = "-"
+    ElseIf IsNull(value) Or IsEmpty(value) Then
+        SafeOutputValue = "-"
+    ElseIf Len(Trim$(CStr(value))) = 0 Then
+        SafeOutputValue = "-"
+    Else
+        SafeOutputValue = CStr(value)
+    End If
+End Function
