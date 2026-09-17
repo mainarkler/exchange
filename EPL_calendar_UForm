@@ -1,25 +1,48 @@
 Option Explicit
+
 Private Sub UserForm_Initialize()
+
     Me.Caption = "Календарь лимитов EPL"
     Me.lblTitle.Caption = "КАЛЕНДАРЬ ЛИМИТОВ EPL"
     Me.cmdLoadCalendar.Caption = "Загрузить календарь"
     Me.cmdBuildReport.Caption = "Построить шаблон отчета с данными"
+
 End Sub
+
+
 Private Sub cmdLoadCalendar_Click()
+
     On Error GoTo ErrorHandler
+
     BuildCalendar
 
+    MsgBox "Календарь успешно построен." & vbCrLf & vbCrLf & _
+           "Результат находится на листе 'Календарь'.", _
+           vbInformation, "Готово"
+
     Exit Sub
+
 ErrorHandler:
 
-End Sub
-Private Sub cmdBuildReport_Click()
+    MsgBox "Не удалось построить календарь." & vbCrLf & vbCrLf & _
+           "Ошибка " & Err.Number & ": " & Err.Description, _
+           vbCritical, "Ошибка"
 
 End Sub
+
+
 Private Sub cmdBuildReport_Click()
+
     On Error GoTo ErrorHandler
+
     BuildLimitRequest
+
     Exit Sub
+
 ErrorHandler:
-   
+
+    MsgBox "Не удалось построить шаблон отчета." & vbCrLf & vbCrLf & _
+           "Ошибка " & Err.Number & ": " & Err.Description, _
+           vbCritical, "Ошибка"
+
 End Sub
