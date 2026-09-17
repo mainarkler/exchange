@@ -1,734 +1,1307 @@
 Option Explicit
+
 '==========================================================
 ' ОСНОВНАЯ ПРОЦЕДУРА - ПОСТРОЕНИЕ КАЛЕНДАРЯ
 '==========================================================
 Public Sub BuildCalendar()
-Dim filePath As String
-Dim sourceWB As Workbook
-Dim resultWS As Worksheet
-Dim initialFolder As String
-Dim oldScreenUpdating As Boolean
-Dim oldEnableEvents As Boolean
-Dim oldCalculation As XlCalculation
-Dim errorNumber As Long
-Dim errorDescription As String
-On Error GoTo ErrorHandler
-oldScreenUpdating = Application.ScreenUpdating
-oldEnableEvents = Application.EnableEvents
-oldCalculation = Application.Calculation
-Application.ScreenUpdating = False
-Application.EnableEvents = False
-Application.Calculation = xlCalculationManual
-initialFolder = "\\am.ru\am_commons\App\Zeus\Issuers"
-filePath = SelectSourceFile(initialFolder)
-If filePath = "" Then GoTo CleanExit
-Set sourceWB = Workbooks.Open(Filename:=filePath, ReadOnly:=True, UpdateLinks:=False)
-Set resultWS = GetOrCreateCalendarSheet()
-ClearCalendarSheet resultWS
-PrepareCalendarHeaders resultWS
-ProcessEPLSheet sourceWB:=sourceWB, sheetName:="EPL1", resultWS:=resultWS
-ProcessEPLSheet sourceWB:=sourceWB, sheetName:="EPL2", resultWS:=resultWS
-FormatCalendar resultWS
-SortCalendar resultWS
-AddCalendarFilter resultWS
-resultWS.Activate
-resultWS.Range("A1").Select
+
+    Dim filePath As String
+    Dim sourceWB As Workbook
+    Dim resultWS As Worksheet
+    Dim initialFolder As String
+
+    Dim oldScreenUpdating As Boolean
+    Dim oldEnableEvents As Boolean
+    Dim oldCalculation As XlCalculation
+
+    Dim errorNumber As Long
+    Dim errorDescription As String
+
+    On Error GoTo ErrorHandler
+
+    oldScreenUpdating = Application.ScreenUpdating
+    oldEnableEvents = Application.EnableEvents
+    oldCalculation = Application.Calculation
+
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    Application.Calculation = xlCalculationManual
+
+    initialFolder = "\\am.ru\am_commons\App\Zeus\Issuers"
+
+    filePath = SelectSourceFile(initialFolder)
+
+    If filePath = "" Then GoTo CleanExit
+
+    Set sourceWB = Workbooks.Open( _
+        Filename:=filePath, _
+        ReadOnly:=True, _
+        UpdateLinks:=False)
+
+    Set resultWS = GetOrCreateCalendarSheet()
+
+    ClearCalendarSheet resultWS
+    PrepareCalendarHeaders resultWS
+
+    ProcessEPLSheet _
+        sourceWB:=sourceWB, _
+        sheetName:="EPL", _
+        resultWS:=resultWS
+
+    ProcessEPLSheet _
+        sourceWB:=sourceWB, _
+        sheetName:="EPL2", _
+        resultWS:=resultWS
+
+    FormatCalendar resultWS
+    SortCalendar resultWS
+    AddCalendarFilter resultWS
+
+    resultWS.Activate
+    resultWS.Range("A1").Select
+
 CleanExit:
-On Error Resume Next
-If Not sourceWB Is Nothing Then sourceWB.Close SaveChanges:=False
-Application.ScreenUpdating = oldScreenUpdating
-Application.EnableEvents = oldEnableEvents
-Application.Calculation = oldCalculation
-On Error GoTo 0
-Exit Sub
+
+    On Error Resume Next
+
+    If Not sourceWB Is Nothing Then
+        sourceWB.Close SaveChanges:=False
+    End If
+
+    Application.ScreenUpdating = oldScreenUpdating
+    Application.EnableEvents = oldEnableEvents
+    Application.Calculation = oldCalculation
+
+    On Error GoTo 0
+
+    Exit Sub
+
 ErrorHandler:
-errorNumber = Err.Number
-errorDescription = Err.Description
-On Error Resume Next
-If Not sourceWB Is Nothing Then sourceWB.Close SaveChanges:=False
-Application.ScreenUpdating = oldScreenUpdating
-Application.EnableEvents = oldEnableEvents
-Application.Calculation = oldCalculation
-On Error GoTo 0
-Err.Raise vbObjectError + 1000, "BuildCalendar", "Ошибка построения календаря: " & errorNumber & " - " & errorDescription
+
+    errorNumber = Err.Number
+    errorDescription = Err.Description
+
+    On Error Resume Next
+
+    If Not sourceWB Is Nothing Then
+        sourceWB.Close SaveChanges:=False
+    End If
+
+    Application.ScreenUpdating = oldScreenUpdating
+    Application.EnableEvents = oldEnableEvents
+    Application.Calculation = oldCalculation
+
+    On Error GoTo 0
+
+    Err.Raise _
+        vbObjectError + 1000, _
+        "BuildCalendar", _
+        "Ошибка построения календаря: " & _
+        errorNumber & " - " & errorDescription
+
 End Sub
+
+
 '==========================================================
 ' ВЫБОР ФАЙЛА
 '==========================================================
 Private Function SelectSourceFile(ByVal initialFolder As String) As String
-Dim fd As FileDialog
-On Error GoTo ErrorHandler
-Set fd = Application.FileDialog(msoFileDialogFilePicker)
-With fd
-.Title = "Выберите файл с данными"
-.AllowMultiSelect = False
-.Filters.Clear
-.Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
-If FolderExists(initialFolder) Then .InitialFileName = initialFolder & "\"
-If .Show <> -1 Then
-SelectSourceFile = ""
-Exit Function
-End If
-SelectSourceFile = .SelectedItems(1)
-End With
-Exit Function
+
+    Dim fd As FileDialog
+
+    On Error GoTo ErrorHandler
+
+    Set fd = Application.FileDialog(msoFileDialogFilePicker)
+
+    With fd
+
+        .Title = "Выберите файл с данными"
+        .AllowMultiSelect = False
+
+        .Filters.Clear
+        .Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
+
+        If FolderExists(initialFolder) Then
+            .InitialFileName = initialFolder & "\"
+        End If
+
+        If .Show <> -1 Then
+            SelectSourceFile = ""
+            Exit Function
+        End If
+
+        SelectSourceFile = .SelectedItems(1)
+
+    End With
+
+    Exit Function
+
 ErrorHandler:
-Err.Raise vbObjectError + 1001, "SelectSourceFile", "Не удалось открыть диалог выбора файла: " & Err.Description
+
+    Err.Raise _
+        vbObjectError + 1001, _
+        "SelectSourceFile", _
+        "Не удалось открыть диалог выбора файла: " & Err.Description
+
 End Function
+
+
 '==========================================================
 ' ПРОВЕРКА ПАПКИ
 '==========================================================
 Private Function FolderExists(ByVal folderPath As String) As Boolean
-On Error Resume Next
-FolderExists = (GetAttr(folderPath) And vbDirectory) = vbDirectory
-On Error GoTo 0
+
+    On Error Resume Next
+
+    FolderExists = _
+        (GetAttr(folderPath) And vbDirectory) = vbDirectory
+
+    On Error GoTo 0
+
 End Function
+
+
 '==========================================================
 ' ПОЛУЧИТЬ / СОЗДАТЬ ЛИСТ "КАЛЕНДАРЬ"
 '==========================================================
 Private Function GetOrCreateCalendarSheet() As Worksheet
-Dim ws As Worksheet
-On Error Resume Next
-Set ws = ThisWorkbook.Worksheets("Календарь")
-On Error GoTo 0
-If ws Is Nothing Then
-Set ws = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count))
-ws.Name = "Календарь"
-End If
-Set GetOrCreateCalendarSheet = ws
+
+    Dim ws As Worksheet
+
+    On Error Resume Next
+
+    Set ws = ThisWorkbook.Worksheets("Календарь")
+
+    On Error GoTo 0
+
+    If ws Is Nothing Then
+
+        Set ws = ThisWorkbook.Worksheets.Add( _
+            After:=ThisWorkbook.Worksheets( _
+                ThisWorkbook.Worksheets.Count))
+
+        ws.Name = "Календарь"
+
+    End If
+
+    Set GetOrCreateCalendarSheet = ws
+
 End Function
+
+
 '==========================================================
 ' ОЧИСТИТЬ КАЛЕНДАРЬ
 '==========================================================
 Private Sub ClearCalendarSheet(ByVal ws As Worksheet)
-If ws.AutoFilterMode Then ws.AutoFilterMode = False
-ws.Cells.Clear
+
+    If ws.AutoFilterMode Then
+        ws.AutoFilterMode = False
+    End If
+
+    ws.Cells.Clear
+
 End Sub
+
+
 '==========================================================
 ' ЗАГОЛОВКИ КАЛЕНДАРЯ
 '==========================================================
 Private Sub PrepareCalendarHeaders(ByVal ws As Worksheet)
-ws.Cells(1, 1).Value = "ISIN"
-ws.Cells(1, 2).Value = "Limit"
-ws.Cells(1, 3).Value = "LimitExpiration"
-ws.Cells(1, 4).Value = "Дата вынесения вопроса"
+
+    ws.Cells(1, 1).value = "ISIN"
+    ws.Cells(1, 2).value = "Limit"
+    ws.Cells(1, 3).value = "LimitExpiration"
+    ws.Cells(1, 4).value = "Дата вынесения вопроса"
+
 End Sub
+
+
 '==========================================================
-' ОБРАБОТКА EPL1 / EPL2
+' ОБРАБОТКА EPL / EPL2
 '==========================================================
-Private Sub ProcessEPLSheet(ByVal sourceWB As Workbook, ByVal sheetName As String, ByVal resultWS As Worksheet)
-Dim ws As Worksheet
-Dim colISIN As Long
-Dim colExpiration As Long
-Dim lastRow As Long
-Dim i As Long
-Dim resultRow As Long
-Dim isin As String
-Dim expirationValue As Variant
-Dim expirationDate As Date
-Dim questionDate As Date
-Set ws = Nothing
-On Error Resume Next
-Set ws = sourceWB.Worksheets(sheetName)
-On Error GoTo 0
-If ws Is Nothing Then
-Debug.Print "Лист '" & sheetName & "' не найден."
-Exit Sub
-End If
-colISIN = FindHeaderColumn(ws, "ISIN")
-colExpiration = FindHeaderColumn(ws, "limitExpiration")
-If colISIN = 0 Then Err.Raise vbObjectError + 1101, "ProcessEPLSheet", "На листе '" & sheetName & "' не найдена колонка 'ISIN'."
-If colExpiration = 0 Then Err.Raise vbObjectError + 1102, "ProcessEPLSheet", "На листе '" & sheetName & "' не найдена колонка 'limitExpiration'."
-lastRow = GetLastDataRow(ws, colISIN, colExpiration)
-For i = 2 To lastRow
-If IsError(ws.Cells(i, colISIN).Value) Then
-isin = ""
-Else
-isin = Trim(CStr(ws.Cells(i, colISIN).Value))
-End If
-If isin = "" Then GoTo NextRow
-expirationValue = ws.Cells(i, colExpiration).Value
-If IsError(expirationValue) Then GoTo NextRow
-If Not IsDate(expirationValue) Then GoTo NextRow
-expirationDate = DateValue(expirationValue)
-questionDate = GetQuestionDate(expirationDate)
-resultRow = resultWS.Cells(resultWS.Rows.Count, 1).End(xlUp).Row + 1
-resultWS.Cells(resultRow, 1).Value = isin
-resultWS.Cells(resultRow, 2).Value = sheetName
-resultWS.Cells(resultRow, 3).Value = expirationDate
-resultWS.Cells(resultRow, 4).Value = questionDate
+Private Sub ProcessEPLSheet( _
+    ByVal sourceWB As Workbook, _
+    ByVal sheetName As String, _
+    ByVal resultWS As Worksheet)
+
+    Dim ws As Worksheet
+
+    Dim colISIN As Long
+    Dim colExpiration As Long
+
+    Dim lastRow As Long
+    Dim i As Long
+    Dim resultRow As Long
+
+    Dim isin As String
+    Dim expirationValue As Variant
+
+    Dim expirationDate As Date
+    Dim questionDate As Date
+
+    Set ws = Nothing
+
+    On Error Resume Next
+    Set ws = sourceWB.Worksheets(sheetName)
+    On Error GoTo 0
+
+    If ws Is Nothing Then
+        Debug.Print "Лист '" & sheetName & "' не найден."
+        Exit Sub
+    End If
+
+    colISIN = FindHeaderColumn(ws, "ISIN")
+    colExpiration = FindHeaderColumn(ws, "limitExpiration")
+
+    If colISIN = 0 Then
+
+        Err.Raise _
+            vbObjectError + 1101, _
+            "ProcessEPLSheet", _
+            "На листе '" & sheetName & _
+            "' не найдена колонка 'ISIN'."
+
+    End If
+
+    If colExpiration = 0 Then
+
+        Err.Raise _
+            vbObjectError + 1102, _
+            "ProcessEPLSheet", _
+            "На листе '" & sheetName & _
+            "' не найдена колонка 'limitExpiration'."
+
+    End If
+
+    lastRow = GetLastDataRow( _
+        ws, _
+        colISIN, _
+        colExpiration)
+
+    For i = 2 To lastRow
+
+        '----------------------------------------------
+        ' ISIN
+        '----------------------------------------------
+        If IsError(ws.Cells(i, colISIN).value) Then
+
+            isin = ""
+
+        Else
+
+            isin = Trim( _
+                CStr(ws.Cells(i, colISIN).value))
+
+        End If
+
+        ' Пустые ISIN пропускаем
+        If isin = "" Then GoTo NextRow
+
+        '----------------------------------------------
+        ' LimitExpiration
+        '----------------------------------------------
+        expirationValue = _
+            ws.Cells(i, colExpiration).value
+
+        If IsError(expirationValue) Then _
+            GoTo NextRow
+
+        If Not IsDate(expirationValue) Then _
+            GoTo NextRow
+
+        expirationDate = _
+            DateValue(expirationValue)
+
+        '----------------------------------------------
+        ' Дата вынесения вопроса
+        '----------------------------------------------
+        questionDate = _
+            GetQuestionDate(expirationDate)
+
+        '----------------------------------------------
+        ' Записываем строку
+        '----------------------------------------------
+        resultRow = _
+            resultWS.Cells( _
+                resultWS.Rows.Count, _
+                1).End(xlUp).Row + 1
+
+        resultWS.Cells(resultRow, 1).value = isin
+
+        ' В календаре Limit = EPL / EPL2
+        resultWS.Cells(resultRow, 2).value = sheetName
+
+        resultWS.Cells(resultRow, 3).value = _
+            expirationDate
+
+        resultWS.Cells(resultRow, 4).value = _
+            questionDate
+
 NextRow:
-Next i
+
+    Next i
+
 End Sub
+
+
 '==========================================================
 ' ПОИСК ЗАГОЛОВКА
 '==========================================================
-Private Function FindHeaderColumn(ByVal ws As Worksheet, ByVal headerName As String) As Long
-Dim lastColumn As Long
-Dim col As Long
-Dim currentHeader As String
-lastColumn = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
-For col = 1 To lastColumn
-If Not IsError(ws.Cells(1, col).Value) Then
-currentHeader = Trim(CStr(ws.Cells(1, col).Value))
-If StrComp(currentHeader, headerName, vbTextCompare) = 0 Then
-FindHeaderColumn = col
-Exit Function
-End If
-End If
-Next col
-FindHeaderColumn = 0
+Private Function FindHeaderColumn( _
+    ByVal ws As Worksheet, _
+    ByVal headerName As String) As Long
+
+    Dim lastColumn As Long
+    Dim col As Long
+
+    Dim currentHeader As String
+
+    lastColumn = _
+        ws.Cells( _
+            1, _
+            ws.Columns.Count).End(xlToLeft).Column
+
+    For col = 1 To lastColumn
+
+        If Not IsError(ws.Cells(1, col).value) Then
+
+            currentHeader = _
+                Trim(CStr(ws.Cells(1, col).value))
+
+            If StrComp( _
+                currentHeader, _
+                headerName, _
+                vbTextCompare) = 0 Then
+
+                FindHeaderColumn = col
+
+                Exit Function
+
+            End If
+
+        End If
+
+    Next col
+
+    FindHeaderColumn = 0
+
 End Function
+
+
 '==========================================================
 ' ПОСЛЕДНЯЯ СТРОКА
 '==========================================================
-Private Function GetLastDataRow(ByVal ws As Worksheet, ByVal col1 As Long, ByVal col2 As Long) As Long
-Dim last1 As Long
-Dim last2 As Long
-last1 = ws.Cells(ws.Rows.Count, col1).End(xlUp).Row
-last2 = ws.Cells(ws.Rows.Count, col2).End(xlUp).Row
-GetLastDataRow = Application.Max(last1, last2)
+Private Function GetLastDataRow( _
+    ByVal ws As Worksheet, _
+    ByVal col1 As Long, _
+    ByVal col2 As Long) As Long
+
+    Dim last1 As Long
+    Dim last2 As Long
+
+    last1 = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            col1).End(xlUp).Row
+
+    last2 = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            col2).End(xlUp).Row
+
+    GetLastDataRow = _
+        Application.Max(last1, last2)
+
 End Function
+
+
 '==========================================================
 ' ДАТА ВЫНЕСЕНИЯ ВОПРОСА
 '==========================================================
-Private Function GetQuestionDate(ByVal expirationDate As Date) As Date
-Dim expirationWeekMonday As Date
-expirationWeekMonday = expirationDate - Weekday(expirationDate, vbMonday) + 1
-GetQuestionDate = DateAdd("d", -7, expirationWeekMonday)
+Private Function GetQuestionDate( _
+    ByVal expirationDate As Date) As Date
+
+    Dim expirationWeekMonday As Date
+
+    expirationWeekMonday = _
+        expirationDate - _
+        Weekday(expirationDate, vbMonday) + 1
+
+    GetQuestionDate = _
+        DateAdd( _
+            "d", _
+            -7, _
+            expirationWeekMonday)
+
 End Function
+
+
 '==========================================================
 ' ФОРМАТИРОВАНИЕ КАЛЕНДАРЯ
 '==========================================================
 Private Sub FormatCalendar(ByVal ws As Worksheet)
-Dim lastRow As Long
-lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
-If lastRow < 1 Then Exit Sub
-With ws.Range("A1:D1")
-.Font.Bold = True
-.HorizontalAlignment = xlCenter
-.VerticalAlignment = xlCenter
-End With
-If lastRow >= 2 Then
-ws.Range("C2:C" & lastRow).NumberFormat = "dd.mm.yyyy"
-ws.Range("D2:D" & lastRow).NumberFormat = "dd.mm.yyyy"
-End If
-ws.Columns("A").ColumnWidth = 20
-ws.Columns("B").ColumnWidth = 12
-ws.Columns("C").ColumnWidth = 20
-ws.Columns("D").ColumnWidth = 25
-If lastRow >= 2 Then
-With ws.Range("A1:D" & lastRow).Borders
-.LineStyle = xlContinuous
-.Weight = xlThin
-End With
-End If
-ws.Activate
-ActiveWindow.SplitRow = 1
-ActiveWindow.FreezePanes = True
+
+    Dim lastRow As Long
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            1).End(xlUp).Row
+
+    If lastRow < 1 Then Exit Sub
+
+    With ws.Range("A1:D1")
+
+        .Font.Bold = True
+        .HorizontalAlignment = xlCenter
+        .VerticalAlignment = xlCenter
+
+    End With
+
+    If lastRow >= 2 Then
+
+        ws.Range( _
+            "C2:C" & lastRow).NumberFormat = _
+            "dd.mm.yyyy"
+
+        ws.Range( _
+            "D2:D" & lastRow).NumberFormat = _
+            "dd.mm.yyyy"
+
+    End If
+
+    ws.Columns("A").ColumnWidth = 20
+    ws.Columns("B").ColumnWidth = 12
+    ws.Columns("C").ColumnWidth = 20
+    ws.Columns("D").ColumnWidth = 25
+
+    If lastRow >= 2 Then
+
+        With ws.Range( _
+            "A1:D" & lastRow).Borders
+
+            .LineStyle = xlContinuous
+            .Weight = xlThin
+
+        End With
+
+    End If
+
+    ws.Activate
+
+    ActiveWindow.SplitRow = 1
+    ActiveWindow.FreezePanes = True
+
 End Sub
+
+
 '==========================================================
 ' СОРТИРОВКА КАЛЕНДАРЯ
 '==========================================================
 Private Sub SortCalendar(ByVal ws As Worksheet)
-Dim lastRow As Long
-lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
-If lastRow <= 2 Then Exit Sub
-With ws.Sort
-.SortFields.Clear
-.SortFields.Add Key:=ws.Range("D2:D" & lastRow), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-.SortFields.Add Key:=ws.Range("C2:C" & lastRow), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-.SortFields.Add Key:=ws.Range("A2:A" & lastRow), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-.SetRange ws.Range("A1:D" & lastRow)
-.Header = xlYes
-.MatchCase = False
-.Orientation = xlTopToBottom
-.Apply
-End With
+
+    Dim lastRow As Long
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            1).End(xlUp).Row
+
+    If lastRow <= 2 Then Exit Sub
+
+    With ws.Sort
+
+        .SortFields.Clear
+
+        .SortFields.Add _
+            Key:=ws.Range("D2:D" & lastRow), _
+            SortOn:=xlSortOnValues, _
+            Order:=xlAscending, _
+            DataOption:=xlSortNormal
+
+        .SortFields.Add _
+            Key:=ws.Range("C2:C" & lastRow), _
+            SortOn:=xlSortOnValues, _
+            Order:=xlAscending, _
+            DataOption:=xlSortNormal
+
+        .SortFields.Add _
+            Key:=ws.Range("A2:A" & lastRow), _
+            SortOn:=xlSortOnValues, _
+            Order:=xlAscending, _
+            DataOption:=xlSortNormal
+
+        .SetRange _
+            ws.Range("A1:D" & lastRow)
+
+        .Header = xlYes
+        .MatchCase = False
+        .Orientation = xlTopToBottom
+
+        .Apply
+
+    End With
+
 End Sub
+
+
 '==========================================================
 ' AUTOFILTER КАЛЕНДАРЯ
 '==========================================================
 Private Sub AddCalendarFilter(ByVal ws As Worksheet)
-Dim lastRow As Long
-lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
-If lastRow >= 1 Then
-If ws.AutoFilterMode Then ws.AutoFilterMode = False
-ws.Range("A1:D" & lastRow).AutoFilter
-End If
+
+    Dim lastRow As Long
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            1).End(xlUp).Row
+
+    If lastRow >= 1 Then
+
+        If ws.AutoFilterMode Then
+            ws.AutoFilterMode = False
+        End If
+
+        ws.Range( _
+            "A1:D" & lastRow).AutoFilter
+
+    End If
+
 End Sub
+
+
 '==========================================================
 ' ПОСТРОЕНИЕ LIMIT_REQUEST
 '==========================================================
 Public Sub BuildLimitRequest()
-Dim sourceWB As Workbook
-Dim calendarWS As Worksheet
-Dim resultWS As Worksheet
-Dim filePath As String
-Dim initialFolder As String
-Dim oldScreenUpdating As Boolean
-Dim oldEnableEvents As Boolean
-Dim oldCalculation As XlCalculation
-Dim lastCalendarRow As Long
-Dim i As Long
-Dim resultRow As Long
-Dim questionDate As Variant
-Dim isin As Variant
-Dim isinDict As Object
-Dim sourceRow As Long
-Dim sourceWS As Worksheet
-Dim found As Boolean
-Dim errorNumber As Long
-Dim errorDescription As String
-On Error GoTo ErrorHandler
-oldScreenUpdating = Application.ScreenUpdating
-oldEnableEvents = Application.EnableEvents
-oldCalculation = Application.Calculation
-Application.ScreenUpdating = False
-Application.EnableEvents = False
-Application.Calculation = xlCalculationManual
-initialFolder = "\\am.ru\am_commons\App\Zeus\Issuers"
-filePath = SelectSourceFile(initialFolder)
-If filePath = "" Then GoTo CleanExit
-Set sourceWB = Workbooks.Open(Filename:=filePath, ReadOnly:=True, UpdateLinks:=False)
-Set resultWS = ThisWorkbook.Worksheets("Limit_Request")
-Set calendarWS = ThisWorkbook.Worksheets("Календарь")
-resultWS.Rows("2:" & resultWS.Rows.Count).ClearContents
-On Error Resume Next
-resultWS.Rows("2:" & resultWS.Rows.Count).Validation.Delete
-On Error GoTo ErrorHandler
-Set isinDict = CreateObject("Scripting.Dictionary")
-isinDict.CompareMode = vbTextCompare
-lastCalendarRow = calendarWS.Cells(calendarWS.Rows.Count, 1).End(xlUp).Row
-If lastCalendarRow < 2 Then
-MsgBox "На листе 'Календарь' нет данных для построения отчета.", vbInformation, "Limit Request"
-GoTo CleanExit
-End If
-For i = 2 To lastCalendarRow
-isin = ""
-If Not IsError(calendarWS.Cells(i, 1).Value) Then
-isin = Trim(CStr(calendarWS.Cells(i, 1).Value))
-End If
-If CStr(isin) <> "" Then
-questionDate = calendarWS.Cells(i, 4).Value
-If Not IsError(questionDate) Then
-If IsDate(questionDate) Then
-If DateValue(questionDate) <= Date Then
-If Not isinDict.Exists(CStr(isin)) Then
-isinDict.Add CStr(isin), True
-End If
-End If
-End If
-End If
-End If
-Next i
-If isinDict.Count = 0 Then
-MsgBox "Нет уникальных ISIN, для которых дата вынесения вопроса меньше или равна сегодняшней дате.", vbInformation, "Limit Request"
-GoTo CleanExit
-End If
-resultRow = 2
-For Each isin In isinDict.Keys
-found = False
-Set sourceWS = Nothing
-On Error Resume Next
-Set sourceWS = sourceWB.Worksheets("EPL1")
-On Error GoTo ErrorHandler
-If Not sourceWS Is Nothing Then
-sourceRow = FindISINRow(sourceWS, CStr(isin))
-If sourceRow > 0 Then
-WriteLimitRequestRow resultWS:=resultWS, resultRow:=resultRow, sourceWS:=sourceWS, sourceRow:=sourceRow, isin:=CStr(isin)
-found = True
-End If
-End If
-If Not found Then
-Set sourceWS = Nothing
-On Error Resume Next
-Set sourceWS = sourceWB.Worksheets("EPL2")
-On Error GoTo ErrorHandler
-If Not sourceWS Is Nothing Then
-sourceRow = FindISINRow(sourceWS, CStr(isin))
-If sourceRow > 0 Then
-WriteLimitRequestRow resultWS:=resultWS, resultRow:=resultRow, sourceWS:=sourceWS, sourceRow:=sourceRow, isin:=CStr(isin)
-found = True
-End If
-End If
-End If
-If found Then resultRow = resultRow + 1
-Next isin
-ApplyExchangeValidation resultWS
-FormatLimitRequest resultWS
-Application.Calculate
-resultWS.Activate
-resultWS.Range("A1").Select
-MsgBox "Шаблон отчета успешно построен." & vbCrLf & vbCrLf & "Уникальных ISIN: " & (resultRow - 2), vbInformation, "Готово"
+
+    Dim sourceWB As Workbook
+
+    Dim calendarWS As Worksheet
+    Dim resultWS As Worksheet
+
+    Dim filePath As String
+    Dim initialFolder As String
+
+    Dim oldScreenUpdating As Boolean
+    Dim oldEnableEvents As Boolean
+    Dim oldCalculation As XlCalculation
+
+    Dim lastCalendarRow As Long
+    Dim i As Long
+    Dim resultRow As Long
+
+    Dim questionDate As Variant
+    Dim isin As Variant
+
+    Dim isinDict As Object
+
+    Dim sourceRow As Long
+    Dim sourceWS As Worksheet
+
+    Dim found As Boolean
+
+    Dim errorNumber As Long
+    Dim errorDescription As String
+
+    On Error GoTo ErrorHandler
+
+    '------------------------------------------------------
+    ' Сохраняем настройки Excel
+    '------------------------------------------------------
+    oldScreenUpdating = Application.ScreenUpdating
+    oldEnableEvents = Application.EnableEvents
+    oldCalculation = Application.Calculation
+
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    Application.Calculation = xlCalculationManual
+
+    '------------------------------------------------------
+    ' Выбор исходного файла
+    '------------------------------------------------------
+    initialFolder = _
+        "\\am.ru\am_commons\App\Zeus\Issuers"
+
+    filePath = _
+        SelectSourceFile(initialFolder)
+
+    If filePath = "" Then _
+        GoTo CleanExit
+
+    '------------------------------------------------------
+    ' Открываем исходный файл
+    '------------------------------------------------------
+    Set sourceWB = Workbooks.Open( _
+        Filename:=filePath, _
+        ReadOnly:=True, _
+        UpdateLinks:=False)
+
+    '------------------------------------------------------
+    ' Листы
+    '------------------------------------------------------
+    Set resultWS = _
+        ThisWorkbook.Worksheets("Limit_Request")
+
+    Set calendarWS = _
+        ThisWorkbook.Worksheets("Календарь")
+
+    '------------------------------------------------------
+    ' Очищаем Limit_Request со 2-й строки
+    ' Заголовки строки 1 сохраняются
+    '------------------------------------------------------
+    resultWS.Rows( _
+        "2:" & resultWS.Rows.Count).ClearContents
+
+    ' Удаляем старые dropdown
+    On Error Resume Next
+
+    resultWS.Rows( _
+        "2:" & resultWS.Rows.Count).Validation.Delete
+
+    On Error GoTo ErrorHandler
+
+    '------------------------------------------------------
+    ' Dictionary для уникальных ISIN
+    '------------------------------------------------------
+    Set isinDict = _
+        CreateObject("Scripting.Dictionary")
+
+    isinDict.CompareMode = vbTextCompare
+
+    '------------------------------------------------------
+    ' Последняя строка календаря
+    '------------------------------------------------------
+    lastCalendarRow = _
+        calendarWS.Cells( _
+            calendarWS.Rows.Count, _
+            1).End(xlUp).Row
+
+    If lastCalendarRow < 2 Then
+
+        MsgBox _
+            "На листе 'Календарь' нет данных для построения отчета.", _
+            vbInformation, _
+            "Limit Request"
+
+        GoTo CleanExit
+
+    End If
+
+    '------------------------------------------------------
+    ' Собираем уникальные ISIN:
+    ' Дата вынесения вопроса <= сегодня
+    '------------------------------------------------------
+    For i = 2 To lastCalendarRow
+
+        isin = ""
+
+        If Not IsError( _
+            calendarWS.Cells(i, 1).value) Then
+
+            isin = Trim( _
+                CStr(calendarWS.Cells(i, 1).value))
+
+        End If
+
+        If CStr(isin) <> "" Then
+
+            questionDate = _
+                calendarWS.Cells(i, 4).value
+
+            If Not IsError(questionDate) Then
+
+                If IsDate(questionDate) Then
+
+                    If DateValue(questionDate) <= Date Then
+
+                        If Not isinDict.Exists( _
+                            CStr(isin)) Then
+
+                            isinDict.Add _
+                                CStr(isin), True
+
+                        End If
+
+                    End If
+
+                End If
+
+            End If
+
+        End If
+
+    Next i
+
+    '------------------------------------------------------
+    ' Нет подходящих ISIN
+    '------------------------------------------------------
+    If isinDict.Count = 0 Then
+
+        MsgBox _
+            "Нет уникальных ISIN, для которых дата " & _
+            "вынесения вопроса меньше или равна сегодняшней дате.", _
+            vbInformation, _
+            "Limit Request"
+
+        GoTo CleanExit
+
+    End If
+
+    '------------------------------------------------------
+    ' Записываем данные
+    '------------------------------------------------------
+    resultRow = 2
+
+    For Each isin In isinDict.Keys
+
+        found = False
+
+        '==================================================
+        ' Сначала ищем ISIN в EPL
+        '==================================================
+        Set sourceWS = Nothing
+
+        On Error Resume Next
+
+        Set sourceWS = _
+            sourceWB.Worksheets("EPL")
+
+        On Error GoTo ErrorHandler
+
+        If Not sourceWS Is Nothing Then
+
+            sourceRow = _
+                FindISINRow( _
+                    sourceWS, _
+                    CStr(isin))
+
+            If sourceRow > 0 Then
+
+                WriteLimitRequestRow _
+                    resultWS:=resultWS, _
+                    resultRow:=resultRow, _
+                    sourceWS:=sourceWS, _
+                    sourceRow:=sourceRow, _
+                    isin:=CStr(isin)
+
+                found = True
+
+            End If
+
+        End If
+
+        '==================================================
+        ' Если в EPL нет — ищем в EPL2
+        '==================================================
+        If Not found Then
+
+            Set sourceWS = Nothing
+
+            On Error Resume Next
+
+            Set sourceWS = _
+                sourceWB.Worksheets("EPL2")
+
+            On Error GoTo ErrorHandler
+
+            If Not sourceWS Is Nothing Then
+
+                sourceRow = _
+                    FindISINRow( _
+                        sourceWS, _
+                        CStr(isin))
+
+                If sourceRow > 0 Then
+
+                    WriteLimitRequestRow _
+                        resultWS:=resultWS, _
+                        resultRow:=resultRow, _
+                        sourceWS:=sourceWS, _
+                        sourceRow:=sourceRow, _
+                        isin:=CStr(isin)
+
+                    found = True
+
+                End If
+
+            End If
+
+        End If
+
+        If found Then
+            resultRow = resultRow + 1
+        End If
+
+    Next isin
+
+    '------------------------------------------------------
+    ' Dropdown O
+    '------------------------------------------------------
+    ApplyExchangeValidation resultWS
+
+    '------------------------------------------------------
+    ' Форматирование
+    '------------------------------------------------------
+    FormatLimitRequest resultWS
+
+    '------------------------------------------------------
+    ' Пересчёт формул
+    '------------------------------------------------------
+    Application.Calculate
+
+    '------------------------------------------------------
+    ' Переходим на лист
+    '------------------------------------------------------
+    resultWS.Activate
+    resultWS.Range("A1").Select
+
+    MsgBox _
+        "Шаблон отчета успешно построен." & _
+        vbCrLf & vbCrLf & _
+        "Уникальных ISIN: " & (resultRow - 2), _
+        vbInformation, _
+        "Готово"
+
 CleanExit:
-On Error Resume Next
-If Not sourceWB Is Nothing Then sourceWB.Close SaveChanges:=False
-Application.ScreenUpdating = oldScreenUpdating
-Application.EnableEvents = oldEnableEvents
-Application.Calculation = oldCalculation
-On Error GoTo 0
-Exit Sub
+
+    On Error Resume Next
+
+    If Not sourceWB Is Nothing Then
+        sourceWB.Close SaveChanges:=False
+    End If
+
+    Application.ScreenUpdating = oldScreenUpdating
+    Application.EnableEvents = oldEnableEvents
+    Application.Calculation = oldCalculation
+
+    On Error GoTo 0
+
+    Exit Sub
+
 ErrorHandler:
-errorNumber = Err.Number
-errorDescription = Err.Description
-On Error Resume Next
-If Not sourceWB Is Nothing Then sourceWB.Close SaveChanges:=False
-Application.ScreenUpdating = oldScreenUpdating
-Application.EnableEvents = oldEnableEvents
-Application.Calculation = oldCalculation
-On Error GoTo 0
-Err.Raise vbObjectError + 1200, "BuildLimitRequest", "Ошибка построения Limit_Request: " & errorNumber & " - " & errorDescription
+
+    errorNumber = Err.Number
+    errorDescription = Err.Description
+
+    On Error Resume Next
+
+    If Not sourceWB Is Nothing Then
+        sourceWB.Close SaveChanges:=False
+    End If
+
+    Application.ScreenUpdating = oldScreenUpdating
+    Application.EnableEvents = oldEnableEvents
+    Application.Calculation = oldCalculation
+
+    On Error GoTo 0
+
+    Err.Raise _
+        vbObjectError + 1200, _
+        "BuildLimitRequest", _
+        "Ошибка построения Limit_Request: " & _
+        errorNumber & " - " & errorDescription
+
 End Sub
+
+
 '==========================================================
 ' ПОИСК ISIN В EPL
 '==========================================================
-Private Function FindISINRow(ByVal ws As Worksheet, ByVal isin As String) As Long
-Dim colISIN As Long
-Dim lastRow As Long
-Dim i As Long
-Dim currentISIN As String
-colISIN = FindHeaderColumn(ws, "ISIN")
-If colISIN = 0 Then
-FindISINRow = 0
-Exit Function
-End If
-lastRow = ws.Cells(ws.Rows.Count, colISIN).End(xlUp).Row
-For i = 2 To lastRow
-If Not IsError(ws.Cells(i, colISIN).Value) Then
-currentISIN = Trim(CStr(ws.Cells(i, colISIN).Value))
-If StrComp(currentISIN, isin, vbTextCompare) = 0 Then
-FindISINRow = i
-Exit Function
-End If
-End If
-Next i
-FindISINRow = 0
+Private Function FindISINRow( _
+    ByVal ws As Worksheet, _
+    ByVal isin As String) As Long
+
+    Dim colISIN As Long
+    Dim lastRow As Long
+    Dim i As Long
+
+    Dim currentISIN As String
+
+    colISIN = _
+        FindHeaderColumn(ws, "ISIN")
+
+    If colISIN = 0 Then
+
+        FindISINRow = 0
+        Exit Function
+
+    End If
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            colISIN).End(xlUp).Row
+
+    For i = 2 To lastRow
+
+        If Not IsError( _
+            ws.Cells(i, colISIN).value) Then
+
+            currentISIN = Trim( _
+                CStr(ws.Cells(i, colISIN).value))
+
+            If StrComp( _
+                currentISIN, _
+                isin, _
+                vbTextCompare) = 0 Then
+
+                FindISINRow = i
+
+                Exit Function
+
+            End If
+
+        End If
+
+    Next i
+
+    FindISINRow = 0
+
 End Function
+
+
 '==========================================================
 ' ЗАПИСЬ СТРОКИ В LIMIT_REQUEST
+'
+' B = Issuer
+' C = Type
+' D = ISIN
+' E = Ticker
+' F = Limit
+' G = Exposure
+' H = MarketCap
+' I = ручной ввод
+' J = формула
+' K = формула
+' L = формула
+' M = пусто
+' N = формула
+' O = MOEX / SPB / HK
 '==========================================================
-Private Sub WriteLimitRequestRow(ByVal resultWS As Worksheet, ByVal resultRow As Long, ByVal sourceWS As Worksheet, ByVal sourceRow As Long, ByVal isin As String)
-Dim colIssuer As Long
-Dim colType As Long
-Dim colISIN As Long
-Dim colTicker As Long
-Dim colLimit As Long
-Dim colExposure As Long
-Dim ticker As String
-colIssuer = FindHeaderColumn(sourceWS, "Issuer")
-colType = FindHeaderColumn(sourceWS, "Type")
-colISIN = FindHeaderColumn(sourceWS, "ISIN")
-colTicker = FindHeaderColumn(sourceWS, "Ticker")
-colLimit = FindHeaderColumn(sourceWS, "Limit")
-colExposure = FindHeaderColumn(sourceWS, "Exposure")
-If colIssuer > 0 Then resultWS.Cells(resultRow, 2).Value = sourceWS.Cells(sourceRow, colIssuer).Value
-If colType > 0 Then resultWS.Cells(resultRow, 3).Value = sourceWS.Cells(sourceRow, colType).Value
-If colISIN > 0 Then
-resultWS.Cells(resultRow, 4).Value = sourceWS.Cells(sourceRow, colISIN).Value
-Else
-resultWS.Cells(resultRow, 4).Value = isin
-End If
-If colTicker > 0 Then resultWS.Cells(resultRow, 5).Value = sourceWS.Cells(sourceRow, colTicker).Value
-If colLimit > 0 Then resultWS.Cells(resultRow, 6).Value = sourceWS.Cells(sourceRow, colLimit).Value
-If colExposure > 0 Then resultWS.Cells(resultRow, 7).Value = sourceWS.Cells(sourceRow, colExposure).Value
-ticker = ""
-If colTicker > 0 Then
-If Not IsError(sourceWS.Cells(sourceRow, colTicker).Value) Then ticker = Trim(CStr(sourceWS.Cells(sourceRow, colTicker).Value))
-End If
-resultWS.Cells(resultRow, 8).Value = GetMarketCap(isin:=isin, ticker:=ticker)
-resultWS.Cells(resultRow, 10).Formula = "=IF(L" & resultRow & "/1.3<G" & resultRow & ",G" & resultRow & "*1.4,L" & resultRow & ")"
-resultWS.Cells(resultRow, 11).Formula = "=IF(I" & resultRow & "<>"""",H" & resultRow & "*I" & resultRow & ",0.2*H" & resultRow & ")"
-resultWS.Cells(resultRow, 12).Formula = "=MIN(0.2*K" & resultRow & ",IF(O" & resultRow & "=" & Chr(34) & "MOEX" & Chr(34) & ",306772,IF(O" & resultRow & "=" & Chr(34) & "SPB" & Chr(34) & ",63717,851))*0.2)"
-resultWS.Cells(resultRow, 14).Formula = "=G" & resultRow & "/J" & resultRow
+Private Sub WriteLimitRequestRow( _
+    ByVal resultWS As Worksheet, _
+    ByVal resultRow As Long, _
+    ByVal sourceWS As Worksheet, _
+    ByVal sourceRow As Long, _
+    ByVal isin As String)
+
+    Dim colIssuer As Long
+    Dim colType As Long
+    Dim colISIN As Long
+    Dim colTicker As Long
+    Dim colLimit As Long
+    Dim colExposure As Long
+
+    Dim ticker As String
+
+    '------------------------------------------------------
+    ' Находим колонки по названиям
+    '------------------------------------------------------
+    colIssuer = _
+        FindHeaderColumn(sourceWS, "Issuer")
+
+    colType = _
+        FindHeaderColumn(sourceWS, "Type")
+
+    colISIN = _
+        FindHeaderColumn(sourceWS, "ISIN")
+
+    colTicker = _
+        FindHeaderColumn(sourceWS, "Ticker")
+
+    colLimit = _
+        FindHeaderColumn(sourceWS, "Limit")
+
+    colExposure = _
+        FindHeaderColumn(sourceWS, "Exposure")
+
+    '------------------------------------------------------
+    ' B = Issuer
+    '------------------------------------------------------
+    If colIssuer > 0 Then
+
+        resultWS.Cells( _
+            resultRow, 2).value = _
+            sourceWS.Cells( _
+                sourceRow, colIssuer).value
+
+    End If
+
+    '------------------------------------------------------
+    ' C = Type
+    '------------------------------------------------------
+    If colType > 0 Then
+
+        resultWS.Cells( _
+            resultRow, 3).value = _
+            sourceWS.Cells( _
+                sourceRow, colType).value
+
+    End If
+
+    '------------------------------------------------------
+    ' D = ISIN
+    '------------------------------------------------------
+    If colISIN > 0 Then
+
+        resultWS.Cells( _
+            resultRow, 4).value = _
+            sourceWS.Cells( _
+                sourceRow, colISIN).value
+
+    Else
+
+        resultWS.Cells( _
+            resultRow, 4).value = isin
+
+    End If
+
+    '------------------------------------------------------
+    ' E = Ticker
+    '------------------------------------------------------
+    If colTicker > 0 Then
+
+        resultWS.Cells( _
+            resultRow, 5).value = _
+            sourceWS.Cells( _
+                sourceRow, colTicker).value
+
+    End If
+
+    '------------------------------------------------------
+    ' F = РЕАЛЬНЫЙ Limit из EPL
+    '------------------------------------------------------
+    If colLimit > 0 Then
+
+        resultWS.Cells( _
+            resultRow, 6).value = _
+            sourceWS.Cells( _
+                sourceRow, colLimit).value
+
+    End If
+
+    '------------------------------------------------------
+    ' G = Exposure
+    '------------------------------------------------------
+    If colExposure > 0 Then
+
+        resultWS.Cells( _
+            resultRow, 7).value = _
+            sourceWS.Cells( _
+                sourceRow, colExposure).value
+
+    End If
+
+    '------------------------------------------------------
+    ' Получаем Ticker для MarketCap
+    '------------------------------------------------------
+    ticker = ""
+
+    If colTicker > 0 Then
+
+        If Not IsError( _
+            sourceWS.Cells( _
+                sourceRow, colTicker).value) Then
+
+            ticker = Trim( _
+                CStr(sourceWS.Cells( _
+                    sourceRow, colTicker).value))
+
+        End If
+
+    End If
+
+    '------------------------------------------------------
+    ' H = MarketCap
+    '------------------------------------------------------
+    resultWS.Cells( _
+        resultRow, 8).value = _
+        GetMarketCap( _
+            isin:=isin, _
+            ticker:=ticker)
+
+    '------------------------------------------------------
+    ' I = ручной ввод
+    ' Ничего не записываем
+    '------------------------------------------------------
+
+    '------------------------------------------------------
+    ' J = IF(L/1.3<G,G*1.4,L)
+    '------------------------------------------------------
+    resultWS.Cells( _
+        resultRow, 10).Formula = _
+        "=IF(L" & resultRow & _
+        "/1.3<G" & resultRow & _
+        ",G" & resultRow & _
+        "*1.4,L" & resultRow & ")"
+
+    '------------------------------------------------------
+    ' K = IF(I<>"";H*I;0.2*H)
+    '------------------------------------------------------
+    resultWS.Cells( _
+        resultRow, 11).Formula = _
+        "=IF(I" & resultRow & _
+        "<>"""",H" & resultRow & _
+        "*I" & resultRow & _
+        ",0.2*H" & resultRow & ")"
+
+    '------------------------------------------------------
+    ' L =
+    ' MIN(
+    '   0.2*K,
+    '   IF(O="MOEX",306772,
+    '      IF(O="SPB",63717,851))*0.2
+    ' )
+    '------------------------------------------------------
+    resultWS.Cells( _
+        resultRow, 12).Formula = _
+        "=MIN(0.2*K" & resultRow & _
+        ",IF(O" & resultRow & _
+        "=" & Chr(34) & "MOEX" & Chr(34) & _
+        ",306772,IF(O" & resultRow & _
+        "=" & Chr(34) & "SPB" & Chr(34) & _
+        ",63717,851))*0.2)"
+
+    '------------------------------------------------------
+    ' M = не трогаем
+    '------------------------------------------------------
+
+    '------------------------------------------------------
+    ' N = G/J
+    '------------------------------------------------------
+    resultWS.Cells( _
+        resultRow, 14).Formula = _
+        "=G" & resultRow & _
+        "/J" & resultRow
+
 End Sub
+
+
 '==========================================================
 ' MARKET CAP
-' RU000... -> MOEX ISS
-' Остальные -> Yahoo Finance
+'
+' Пока оставляем пустым.
+' Здесь позже добавим получение MarketCap
+' через MOEX / Yahoo Finance.
 '==========================================================
-Private Function GetMarketCap(ByVal isin As String, ByVal ticker As String) As Variant
-Dim cleanISIN As String
-cleanISIN = UCase$(Trim$(isin))
-GetMarketCap = ""
-If cleanISIN = "" Then Exit Function
-If Left$(cleanISIN, 5) = "RU000" Then
-GetMarketCap = GetMarketCapMOEX(cleanISIN)
-Else
-GetMarketCap = GetMarketCapYahoo(cleanISIN, ticker)
-End If
+Private Function GetMarketCap( _
+    ByVal isin As String, _
+    ByVal ticker As String) As Variant
+
+    GetMarketCap = ""
+
 End Function
-'==========================================================
-' MARKET CAP MOEX
-' Расчет = ISSUESIZE * LAST
-'==========================================================
-Private Function GetMarketCapMOEX(ByVal isin As String) As Variant
-Dim secid As String
-Dim url As String
-Dim responseText As String
-Dim issuesize As Variant
-Dim lastPrice As Variant
-On Error GoTo ErrorHandler
-GetMarketCapMOEX = ""
-secid = GetMOEXSecIDByISIN(isin)
-If secid = "" Then Exit Function
-url = "https://iss.moex.com/iss/engines/stock/markets/shares/securities/" & UrlEncode(secid) & ".json?iss.meta=off&iss.only=securities,marketdata&securities.columns=SECID,ISIN,ISSUESIZE&marketdata.columns=LAST&lang=en"
-responseText = HttpGet(url)
-If responseText = "" Then Exit Function
-issuesize = ExtractJSONNumber(responseText, "ISSUESIZE")
-lastPrice = ExtractJSONNumber(responseText, "LAST")
-If IsNumeric(issuesize) And IsNumeric(lastPrice) Then
-If CDbl(issuesize) > 0 And CDbl(lastPrice) > 0 Then
-GetMarketCapMOEX = CDbl(issuesize) * CDbl(lastPrice)
-End If
-End If
-Exit Function
-ErrorHandler:
-GetMarketCapMOEX = ""
-End Function
-'==========================================================
-' ПОЛУЧЕНИЕ SECID MOEX ПО ISIN
-'==========================================================
-Private Function GetMOEXSecIDByISIN(ByVal isin As String) As String
-Dim url As String
-Dim responseText As String
-Dim secid As String
-On Error GoTo ErrorHandler
-GetMOEXSecIDByISIN = ""
-url = "https://iss.moex.com/iss/securities.json?q=" & UrlEncode(isin) & "&iss.meta=off&iss.json=extended&lang=en"
-responseText = HttpGet(url)
-If responseText = "" Then Exit Function
-secid = ExtractJSONString(responseText, "SECID")
-If secid <> "" Then GetMOEXSecIDByISIN = secid
-Exit Function
-ErrorHandler:
-GetMOEXSecIDByISIN = ""
-End Function
-'==========================================================
-' MARKET CAP YAHOO
-'==========================================================
-Private Function GetMarketCapYahoo(ByVal isin As String, ByVal ticker As String) As Variant
-Dim yahooTicker As String
-Dim url As String
-Dim responseText As String
-Dim marketCap As Variant
-On Error GoTo ErrorHandler
-GetMarketCapYahoo = ""
-yahooTicker = Trim$(ticker)
-If yahooTicker <> "" Then
-yahooTicker = NormalizeYahooTicker(yahooTicker)
-marketCap = GetYahooMarketCapByTicker(yahooTicker)
-If IsNumeric(marketCap) Then
-GetMarketCapYahoo = CDbl(marketCap)
-Exit Function
-End If
-End If
-yahooTicker = GetYahooTickerByISIN(isin)
-If yahooTicker = "" Then Exit Function
-marketCap = GetYahooMarketCapByTicker(yahooTicker)
-If IsNumeric(marketCap) Then GetMarketCapYahoo = CDbl(marketCap)
-Exit Function
-ErrorHandler:
-GetMarketCapYahoo = ""
-End Function
-'==========================================================
-' ПОЛУЧЕНИЕ MARKET CAP ПО YAHOO TICKER
-'==========================================================
-Private Function GetYahooMarketCapByTicker(ByVal yahooTicker As String) As Variant
-Dim url As String
-Dim responseText As String
-Dim marketCap As Variant
-On Error GoTo ErrorHandler
-GetYahooMarketCapByTicker = ""
-If yahooTicker = "" Then Exit Function
-url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/" & UrlEncode(yahooTicker) & "?modules=price&formatted=false"
-responseText = HttpGet(url)
-If responseText = "" Then Exit Function
-marketCap = ExtractJSONNumber(responseText, "marketCap")
-If IsNumeric(marketCap) Then GetYahooMarketCapByTicker = CDbl(marketCap)
-Exit Function
-ErrorHandler:
-GetYahooMarketCapByTicker = ""
-End Function
-'==========================================================
-' ПОИСК YAHOO TICKER ПО ISIN
-'==========================================================
-Private Function GetYahooTickerByISIN(ByVal isin As String) As String
-Dim url As String
-Dim responseText As String
-Dim symbol As String
-On Error GoTo ErrorHandler
-GetYahooTickerByISIN = ""
-url = "https://query2.finance.yahoo.com/v1/finance/search?q=" & UrlEncode(isin) & "&quotesCount=1&newsCount=0"
-responseText = HttpGet(url)
-If responseText = "" Then Exit Function
-symbol = ExtractJSONString(responseText, "symbol")
-If symbol <> "" Then GetYahooTickerByISIN = symbol
-Exit Function
-ErrorHandler:
-GetYahooTickerByISIN = ""
-End Function
-'==========================================================
-' НОРМАЛИЗАЦИЯ YAHOO TICKER
-'==========================================================
-Private Function NormalizeYahooTicker(ByVal ticker As String) As String
-Dim result As String
-result = Trim$(ticker)
-result = Replace(result, " ", "")
-result = Replace(result, "/", "-")
-NormalizeYahooTicker = result
-End Function
-'==========================================================
-' HTTP GET
-'==========================================================
-Private Function HttpGet(ByVal url As String) As String
-Dim http As Object
-On Error GoTo ErrorHandler
-HttpGet = ""
-Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
-http.Open "GET", url, False
-http.SetRequestHeader "User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-http.SetRequestHeader "Accept", "application/json,text/plain,*/*"
-http.Send
-If http.Status >= 200 And http.Status < 300 Then HttpGet = http.ResponseText
-Exit Function
-ErrorHandler:
-HttpGet = ""
-End Function
-'==========================================================
-' ИЗВЛЕЧЕНИЕ ЧИСЛА ИЗ JSON
-'==========================================================
-Private Function ExtractJSONNumber(ByVal json As String, ByVal fieldName As String) As Variant
-Dim fieldPos As Long
-Dim colonPos As Long
-Dim startPos As Long
-Dim endPos As Long
-Dim currentChar As String
-Dim valueText As String
-On Error GoTo ErrorHandler
-ExtractJSONNumber = ""
-fieldPos = InStr(1, json, """" & fieldName & """", vbTextCompare)
-If fieldPos = 0 Then Exit Function
-colonPos = InStr(fieldPos, json, ":", vbTextCompare)
-If colonPos = 0 Then Exit Function
-startPos = colonPos + 1
-Do While startPos <= Len(json)
-currentChar = Mid$(json, startPos, 1)
-If currentChar <> " " And currentChar <> vbTab And currentChar <> vbCr And currentChar <> vbLf Then Exit Do
-startPos = startPos + 1
-Loop
-If LCase$(Mid$(json, startPos, 4)) = "null" Then Exit Function
-endPos = startPos
-Do While endPos <= Len(json)
-currentChar = Mid$(json, endPos, 1)
-If InStr(1, "0123456789.-+eE", currentChar, vbBinaryCompare) = 0 Then Exit Do
-endPos = endPos + 1
-Loop
-valueText = Mid$(json, startPos, endPos - startPos)
-If IsNumeric(valueText) Then ExtractJSONNumber = CDbl(valueText)
-Exit Function
-ErrorHandler:
-ExtractJSONNumber = ""
-End Function
-'==========================================================
-' ИЗВЛЕЧЕНИЕ СТРОКИ ИЗ JSON
-'==========================================================
-Private Function ExtractJSONString(ByVal json As String, ByVal fieldName As String) As String
-Dim fieldPos As Long
-Dim colonPos As Long
-Dim startPos As Long
-Dim endPos As Long
-Dim currentChar As String
-On Error GoTo ErrorHandler
-ExtractJSONString = ""
-fieldPos = InStr(1, json, """" & fieldName & """", vbTextCompare)
-If fieldPos = 0 Then Exit Function
-colonPos = InStr(fieldPos, json, ":", vbTextCompare)
-If colonPos = 0 Then Exit Function
-startPos = colonPos + 1
-Do While startPos <= Len(json)
-currentChar = Mid$(json, startPos, 1)
-If currentChar <> " " And currentChar <> vbTab And currentChar <> vbCr And currentChar <> vbLf Then Exit Do
-startPos = startPos + 1
-Loop
-If Mid$(json, startPos, 1) <> """" Then Exit Function
-startPos = startPos + 1
-endPos = startPos
-Do While endPos <= Len(json)
-If Mid$(json, endPos, 1) = """" Then Exit Do
-endPos = endPos + 1
-Loop
-If endPos > startPos Then ExtractJSONString = Mid$(json, startPos, endPos - startPos)
-Exit Function
-ErrorHandler:
-ExtractJSONString = ""
-End Function
-'==========================================================
-' URL ENCODE
-'==========================================================
-Private Function UrlEncode(ByVal text As String) As String
-Dim i As Long
-Dim ch As String
-Dim code As Long
-Dim result As String
-For i = 1 To Len(text)
-ch = Mid$(text, i, 1)
-code = AscW(ch)
-Select Case code
-Case 48 To 57, 65 To 90, 97 To 122, 45, 46, 95, 126
-result = result & ch
-Case Else
-result = result & "%" & Right$("0" & Hex$(code), 2)
-End Select
-Next i
-UrlEncode = result
-End Function
+
+
 '==========================================================
 ' ВЫПАДАЮЩИЙ СПИСОК MOEX / SPB / HK
 '==========================================================
 Private Sub ApplyExchangeValidation(ByVal ws As Worksheet)
-Dim lastRow As Long
-Dim separator As String
-lastRow = ws.Cells(ws.Rows.Count, 4).End(xlUp).Row
-If lastRow < 2 Then Exit Sub
-separator = Application.International(xlListSeparator)
-With ws.Range("O2:O" & lastRow).Validation
-.Delete
-.Add Type:=xlValidateList, AlertStyle:=xlValidAlertStop, Operator:=xlBetween, Formula1:="MOEX" & separator & "SPB" & separator & "HK"
-.IgnoreBlank = True
-.InCellDropdown = True
-.ShowInput = True
-.ShowError = True
-End With
+
+    Dim lastRow As Long
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            4).End(xlUp).Row
+
+    If lastRow < 2 Then Exit Sub
+
+    With ws.Range( _
+        "O2:O" & lastRow).Validation
+
+        .Delete
+
+        .Add _
+            Type:=xlValidateList, _
+            AlertStyle:=xlValidAlertStop, _
+            Operator:=xlBetween, _
+            Formula1:="MOEX,SPB,HK"
+
+        .IgnoreBlank = True
+        .InCellDropdown = True
+        .ShowInput = True
+        .ShowError = True
+
+    End With
+
 End Sub
+
+
 '==========================================================
 ' ФОРМАТИРОВАНИЕ LIMIT_REQUEST
 '==========================================================
 Private Sub FormatLimitRequest(ByVal ws As Worksheet)
-Dim lastRow As Long
-lastRow = ws.Cells(ws.Rows.Count, 4).End(xlUp).Row
-If lastRow < 1 Then Exit Sub
-With ws.Range("A1:O1")
-.Font.Bold = True
-.HorizontalAlignment = xlCenter
-.VerticalAlignment = xlCenter
-End With
-If lastRow >= 2 Then
-ws.Range("H2:L" & lastRow).NumberFormat = "#,##0.00"
-ws.Range("N2:N" & lastRow).NumberFormat = "0.00%"
-With ws.Range("A1:O" & lastRow).Borders
-.LineStyle = xlContinuous
-.Weight = xlThin
-End With
-End If
-ws.Columns("A:O").AutoFit
-ws.Columns("A").ColumnWidth = 5
-ws.Columns("I").ColumnWidth = 12
-ws.Columns("O").ColumnWidth = 10
+
+    Dim lastRow As Long
+
+    lastRow = _
+        ws.Cells( _
+            ws.Rows.Count, _
+            4).End(xlUp).Row
+
+    If lastRow < 1 Then Exit Sub
+
+    '------------------------------------------------------
+    ' Заголовки
+    '------------------------------------------------------
+    With ws.Range("A1:O1")
+
+        .Font.Bold = True
+        .HorizontalAlignment = xlCenter
+        .VerticalAlignment = xlCenter
+
+    End With
+
+    If lastRow >= 2 Then
+
+        '--------------------------------------------------
+        ' H:L
+        '--------------------------------------------------
+        ws.Range( _
+            "H2:L" & lastRow).NumberFormat = _
+            "#,##0.00"
+
+        '--------------------------------------------------
+        ' N
+        '--------------------------------------------------
+        ws.Range( _
+            "N2:N" & lastRow).NumberFormat = _
+            "0.00%"
+
+        '--------------------------------------------------
+        ' Границы
+        '--------------------------------------------------
+        With ws.Range( _
+            "A1:O" & lastRow).Borders
+
+            .LineStyle = xlContinuous
+            .Weight = xlThin
+
+        End With
+
+    End If
+
+    '------------------------------------------------------
+    ' Ширина колонок
+    '------------------------------------------------------
+    ws.Columns("A:O").AutoFit
+
+    ws.Columns("A").ColumnWidth = 5
+    ws.Columns("I").ColumnWidth = 12
+    ws.Columns("O").ColumnWidth = 10
+
 End Sub
+
+
 '==========================================================
 ' ЗАПУСК USERFORM
 '==========================================================
 Public Sub ShowEPLCalendar()
-frmMain.Show
+
+    frmMain.Show
+
 End Sub
+
