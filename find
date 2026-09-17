@@ -53,7 +53,7 @@ Private Sub UserForm_Initialize()
         .Clear
         .ColumnCount = OUTPUT_COLUMNS
         .ColumnHeads = False
-        .ColumnWidths = "180 pt;" & "80 pt;" & "80 pt;" & "60 pt;" & "90 pt;" & "90 pt;" & "90 pt;" & "90 pt;" & "90 pt;" & "90 pt;" & "90 pt;" & "100 pt;" & "100 pt;" & "100 pt;" & "250 pt"
+        .ColumnWidths = "180 pt;80 pt;80 pt;60 pt;90 pt;90 pt;90 pt;90 pt;90 pt;90 pt;90 pt;100 pt;100 pt;100 pt;250 pt"
     End With
     Set SelectedIssuers = CreateObject("Scripting.Dictionary")
     SelectedIssuers.CompareMode = vbTextCompare
@@ -61,6 +61,8 @@ Private Sub UserForm_Initialize()
     PortfolioSettings.CompareMode = vbTextCompare
     Set OutputRows = New Collection
     ActiveIssuer = ""
+    IsLoadingSearch = False
+    IsLoadingPortfolio = False
     DebugLog "========================================"
     DebugLog "USERFORM INITIALIZED"
     DebugLog "========================================"
@@ -70,7 +72,7 @@ Private Sub CommandButton2_Click()
     Dim filePath As String
     Dim initialFolder As String
     Dim fd As FileDialog
-    initialFolder = "\\am.ru\am_commons\App\Zeus\Issuers"
+    initialFolder = "\\am.ru\App\Zeus\Issuers"
     On Error GoTo ErrorHandler
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
@@ -228,7 +230,9 @@ Private Sub RestoreSelectedIssuersInListBox2()
     If SelectedIssuers Is Nothing Then Exit Sub
     For i = 0 To Me.ListBox2.ListCount - 1
         issuer = CStr(Me.ListBox2.List(i))
-        If SelectedIssuers.Exists(issuer) Then Me.ListBox2.Selected(i) = True
+        If SelectedIssuers.Exists(issuer) Then
+            Me.ListBox2.Selected(i) = True
+        End If
     Next i
 End Sub
 Private Sub ListBox2_Change()
@@ -243,9 +247,13 @@ Private Sub ListBox2_Change()
         issuer = Trim$(CStr(Me.ListBox2.List(i)))
         If Len(issuer) > 0 Then
             If Me.ListBox2.Selected(i) Then
-                If Not SelectedIssuers.Exists(issuer) Then SelectedIssuers.Add issuer, True
+                If Not SelectedIssuers.Exists(issuer) Then
+                    SelectedIssuers.Add issuer, True
+                End If
             Else
-                If SelectedIssuers.Exists(issuer) Then SelectedIssuers.Remove issuer
+                If SelectedIssuers.Exists(issuer) Then
+                    SelectedIssuers.Remove issuer
+                End If
             End If
         End If
     Next i
@@ -348,7 +356,9 @@ Private Sub ApplyPortfolioToSelectedIssuers(ByVal portfolioNumber As Long)
         checkboxValue = (Me.Портфель_2.Value = True)
     End If
     For i = 0 To Me.ListBox3.ListCount - 1
-        If Me.ListBox3.Selected(i) Then selectedCount = selectedCount + 1
+        If Me.ListBox3.Selected(i) Then
+            selectedCount = selectedCount + 1
+        End If
     Next i
     If selectedCount = 0 Then
         MsgBox "Выберите хотя бы одного эмитента в ListBox3.", vbExclamation, "Эмитент не выбран"
@@ -766,7 +776,9 @@ Private Sub GetLimitExposureDataByIssuerCode(ByVal sheetName As String, ByVal is
     DebugLog "Совпадений IssuerCode = " & codeMatches
     DebugLog "Совпадений LimitGroup = " & groupMatches
     DebugLog "Совпадений агрегированной строки = " & aggregateMatches
-    If aggregateMatches = 0 Then DebugLog "ДАННЫЕ НЕ НАЙДЕНЫ"
+    If aggregateMatches = 0 Then
+        DebugLog "ДАННЫЕ НЕ НАЙДЕНЫ"
+    End If
     DebugLog "========================================"
     Exit Sub
 ErrorHandler:
@@ -794,7 +806,9 @@ Private Function IsEmptyValue(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal
     If IsError(value) Then Exit Function
     If IsEmpty(value) Then Exit Function
     If IsNull(value) Then Exit Function
-    If Len(Trim$(CStr(value))) > 0 Then IsEmptyValue = False
+    If Len(Trim$(CStr(value))) > 0 Then
+        IsEmptyValue = False
+    End If
 ExitFunction:
 End Function
 Private Function ReadExpiration(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal colNum As Long) As Variant
@@ -1065,19 +1079,20 @@ Private Sub CommandButton3_Click()
     ws.Range("N" & OUTPUT_START_ROW & ":O" & lastRow).NumberFormat = NUMBER_FORMAT
     ws.Range("Q" & OUTPUT_START_ROW & ":R" & lastRow).NumberFormat = NUMBER_FORMAT
     ws.Range("T" & OUTPUT_START_ROW & ":T" & lastRow).NumberFormat = DATE_FORMAT
-    Application.EnableEvents = True
-    Application.ScreenUpdating = True
     DebugLog "========================================"
-    DebugLog "ЗАПИСЬ ЗАВЕРШЕНА"
+    DebugLog "ЗАПИСЬ ОСНОВНОЙ ТАБЛИЦЫ ЗАВЕРШЕНА"
     DebugLog "Записано строк: " & Me.ListBox1.ListCount
     DebugLog "Диапазон: B" & OUTPUT_START_ROW & ":U" & lastRow
-    DebugLog "Числовые колонки округляются отображением до 2 знаков."
+    DebugLog "Числовые колонки: 2 знака после запятой."
     DebugLog "Разделение разрядов включено."
     DebugLog "B" & OUTPUT_START_ROW & ":B" & lastRow & " -> Bold"
     DebugLog "T -> исходная дата - 7 дней + 1 год"
     DebugLog "J, M, S остаются нетронутыми."
     DebugLog "========================================"
     WriteAggregatedIssuerTable ws
+    Application.EnableEvents = True
+    Application.ScreenUpdating = True
+    DebugLog "Агрегированная таблица Y:AD записана."
     Unload Me
     Exit Sub
 ErrorHandler:
@@ -1089,30 +1104,6 @@ ErrorHandler:
     DebugLog "Err.Description = " & Err.Description
     DebugLog "========================================"
     MsgBox "Ошибка при записи данных на Sheet1:" & vbCrLf & Err.Number & " - " & Err.Description, vbCritical, "Ошибка"
-End Sub
-Private Sub DebugLog(ByVal message As String)
-    Debug.Print Format$(Now, "hh:nn:ss") & " | " & message
-End Sub
-Private Sub UserForm_Terminate()
-    On Error Resume Next
-    StopListBoxMouseWheel
-    DebugLog "Закрытие UserForm."
-    If Not SourceWB Is Nothing Then
-        If SourceWB.Name <> ThisWorkbook.Name Then
-            DebugLog "Закрываем исходный файл: " & SourceWB.Name
-            SourceWB.Close SaveChanges:=False
-        End If
-    End If
-    Set SourceWB = Nothing
-    IssuerCount = 0
-    Erase Issuers
-    Set SelectedIssuers = Nothing
-    Set PortfolioSettings = Nothing
-    Set OutputRows = Nothing
-    ActiveIssuer = ""
-    Application.EnableEvents = True
-    Application.ScreenUpdating = True
-    On Error GoTo 0
 End Sub
 Private Sub WriteAggregatedIssuerTable(ByVal ws As Worksheet)
     Dim oldLastRow As Long
@@ -1128,10 +1119,13 @@ Private Sub WriteAggregatedIssuerTable(ByVal ws As Worksheet)
     Dim found As Boolean
     DebugLog "========================================"
     DebugLog "ФОРМИРОВАНИЕ АГРЕГИРОВАННОЙ ТАБЛИЦЫ Y:AD"
+    DebugLog "========================================"
     oldLastRow = 5
     For c = 25 To 30
         lastRow = ws.Cells(ws.Rows.Count, c).End(xlUp).Row
-        If lastRow > oldLastRow Then oldLastRow = lastRow
+        If lastRow > oldLastRow Then
+            oldLastRow = lastRow
+        End If
     Next c
     If oldLastRow >= 5 Then
         ws.Range("Y5:AD" & oldLastRow).ClearContents
@@ -1175,21 +1169,25 @@ Private Sub WriteAggregatedIssuerTable(ByVal ws As Worksheet)
     DebugLog "========================================"
 End Sub
 Private Function GetAggregatedCLCREDInfo(ByVal issuer As String, ByRef zeusCode As String, ByRef codeValue As String, ByRef countryValue As String, ByRef industryValue As String) As Boolean
+    GetAggregatedCLCREDInfo = False
+    zeusCode = ""
+    codeValue = ""
+    countryValue = ""
+    industryValue = ""
     If SheetExists("CLCRED2", SourceWB) Then
-        If GetCLCREDInfoFromSheet "CLCRED2", issuer, zeusCode, codeValue, countryValue, industryValue Then
+        If GetCLCREDInfoFromSheet("CLCRED2", issuer, zeusCode, codeValue, countryValue, industryValue) Then
             DebugLog "Issuer [" & issuer & "] взят из CLCRED2."
             GetAggregatedCLCREDInfo = True
             Exit Function
         End If
     End If
     If SheetExists("CLCRED1", SourceWB) Then
-        If GetCLCREDInfoFromSheet "CLCRED1", issuer, zeusCode, codeValue, countryValue, industryValue Then
+        If GetCLCREDInfoFromSheet("CLCRED1", issuer, zeusCode, codeValue, countryValue, industryValue) Then
             DebugLog "Issuer [" & issuer & "] взят из CLCRED1."
             GetAggregatedCLCREDInfo = True
             Exit Function
         End If
     End If
-    GetAggregatedCLCREDInfo = False
 End Function
 Private Function GetCLCREDInfoFromSheet(ByVal sheetName As String, ByVal issuer As String, ByRef zeusCode As String, ByRef codeValue As String, ByRef countryValue As String, ByRef industryValue As String) As Boolean
     Dim ws As Worksheet
@@ -1204,11 +1202,14 @@ Private Function GetCLCREDInfoFromSheet(ByVal sheetName As String, ByVal issuer 
     Dim lastRow As Long
     Dim r As Long
     Dim currentIssuer As String
+    GetCLCREDInfoFromSheet = False
     On Error GoTo ErrorHandler
     Set ws = SourceWB.Worksheets(sheetName)
     issuerCol = GetHeaderColumn(ws, "Issuer")
     zeusCodeCol = GetHeaderColumn(ws, "ZeusCode")
+    If zeusCodeCol = 0 Then zeusCodeCol = GetHeaderColumn(ws, "Zeus")
     codeCol = GetHeaderColumn(ws, "Code")
+    If codeCol = 0 Then codeCol = GetHeaderColumn(ws, "IssuerCode")
     countryCol = GetHeaderColumn(ws, "Страна")
     industryCol = GetHeaderColumn(ws, "Отрасль")
     assetCol = GetHeaderColumn(ws, "Asset")
@@ -1235,10 +1236,18 @@ Private Function GetCLCREDInfoFromSheet(ByVal sheetName As String, ByVal issuer 
         currentIssuer = Trim$(GetCellValue(ws, r, issuerCol))
         If StrComp(currentIssuer, Trim$(issuer), vbTextCompare) = 0 Then
             If IsAggregateRow(ws, r, assetCol, isinCol, tickerCol) Then
-                If zeusCodeCol > 0 Then zeusCode = GetCellValue(ws, r, zeusCodeCol)
-                If codeCol > 0 Then codeValue = GetCellValue(ws, r, codeCol)
-                If countryCol > 0 Then countryValue = GetCellValue(ws, r, countryCol)
-                If industryCol > 0 Then industryValue = GetCellValue(ws, r, industryCol)
+                If zeusCodeCol > 0 Then
+                    zeusCode = GetCellValue(ws, r, zeusCodeCol)
+                End If
+                If codeCol > 0 Then
+                    codeValue = GetCellValue(ws, r, codeCol)
+                End If
+                If countryCol > 0 Then
+                    countryValue = GetCellValue(ws, r, countryCol)
+                End If
+                If industryCol > 0 Then
+                    industryValue = GetCellValue(ws, r, industryCol)
+                End If
                 DebugLog "АГРЕГИРОВАННАЯ СТРОКА НАЙДЕНА: " & sheetName & ", строка " & r
                 GetCLCREDInfoFromSheet = True
                 Exit Function
@@ -1255,13 +1264,38 @@ ErrorHandler:
     DebugLog "Err.Description = " & Err.Description
 End Function
 Private Function SafeOutputValue(ByVal value As Variant) As String
-    If IsError(value) Then
-        SafeOutputValue = "-"
-    ElseIf IsNull(value) Or IsEmpty(value) Then
-        SafeOutputValue = "-"
-    ElseIf Len(Trim$(CStr(value))) = 0 Then
-        SafeOutputValue = "-"
-    Else
-        SafeOutputValue = CStr(value)
-    End If
+    SafeOutputValue = "-"
+    On Error GoTo SafeExit
+    If IsError(value) Then Exit Function
+    If IsNull(value) Then Exit Function
+    If IsEmpty(value) Then Exit Function
+    If Len(Trim$(CStr(value))) = 0 Then Exit Function
+    SafeOutputValue = CStr(value)
+    Exit Function
+SafeExit:
+    SafeOutputValue = "-"
 End Function
+Private Sub DebugLog(ByVal message As String)
+    Debug.Print Format$(Now, "hh:nn:ss") & " | " & message
+End Sub
+Private Sub UserForm_Terminate()
+    On Error Resume Next
+    StopListBoxMouseWheel
+    DebugLog "Закрытие UserForm."
+    If Not SourceWB Is Nothing Then
+        If SourceWB.Name <> ThisWorkbook.Name Then
+            DebugLog "Закрываем исходный файл: " & SourceWB.Name
+            SourceWB.Close SaveChanges:=False
+        End If
+    End If
+    Set SourceWB = Nothing
+    IssuerCount = 0
+    Erase Issuers
+    Set SelectedIssuers = Nothing
+    Set PortfolioSettings = Nothing
+    Set OutputRows = Nothing
+    ActiveIssuer = ""
+    Application.EnableEvents = True
+    Application.ScreenUpdating = True
+    On Error GoTo 0
+End Sub
