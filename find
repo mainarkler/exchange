@@ -30,11 +30,11 @@ Private ActiveIssuer As String
 Private IsLoadingSearch As Boolean
 Private IsLoadingPortfolio As Boolean
 Private OutputRows As Collection
-
+'==========================================================
+' LISTBOX1
+'==========================================================
 Private Sub ListBox1_Click()
-
 End Sub
-
 '==========================================================
 ' INITIALIZE
 '==========================================================
@@ -116,8 +116,8 @@ Private Sub CommandButton2_Click()
     ActiveIssuer = ""
     Me.ListBox3.Clear
     Me.ListBox1.Clear
-    Me.Портфель_1.value = False
-    Me.Портфель_2.value = False
+    Me.Портфель_1.Value = False
+    Me.Портфель_2.Value = False
     Application.ScreenUpdating = True
     Exit Sub
 ErrorHandler:
@@ -127,9 +127,7 @@ ErrorHandler:
     DebugLog "Err.Number = " & Err.Number
     DebugLog "Err.Description = " & Err.Description
     DebugLog "========================================"
-    MsgBox "Ошибка при открытии файла:" & vbCrLf & _
-           Err.Number & " - " & Err.Description, _
-           vbCritical, "Ошибка"
+    MsgBox "Ошибка при открытии файла:" & vbCrLf & Err.Number & " - " & Err.Description, vbCritical, "Ошибка"
 End Sub
 '==========================================================
 ' ЗАГРУЗКА ЭМИТЕНТОВ
@@ -169,14 +167,14 @@ Private Sub LoadIssuers()
         DebugLog "Эмитенты не найдены."
         Exit Sub
     End If
-    keys = dict.keys
+    keys = dict.Keys
     IssuerCount = dict.Count
     ReDim Issuers(0 To IssuerCount - 1)
     For i = 0 To IssuerCount - 1
         Issuers(i) = CStr(keys(i))
     Next i
     IsLoadingSearch = True
-    Me.ComboBox1.value = ""
+    Me.ComboBox1.Value = ""
     Me.ListBox2.Clear
     For i = 0 To IssuerCount - 1
         Me.ListBox2.AddItem Issuers(i)
@@ -199,7 +197,7 @@ Private Sub AddIssuersToDictionary(ByVal ws As Worksheet, ByVal dict As Object)
         DebugLog "На листе " & ws.Name & " колонка Issuer не найдена."
         Exit Sub
     End If
-    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).Row
     If lastRow < 2 Then Exit Sub
     data = ws.Range(ws.Cells(2, issuerCol), ws.Cells(lastRow, issuerCol)).Value2
     If lastRow = 2 Then
@@ -302,7 +300,7 @@ Private Sub ListBox2_Click()
     Dim index As Long
     Dim issuer As String
     If IsLoadingSearch Then Exit Sub
-    index = Me.ListBox2.listIndex
+    index = Me.ListBox2.ListIndex
     If index < 0 Then Exit Sub
     issuer = Trim$(CStr(Me.ListBox2.List(index)))
     If Len(issuer) = 0 Then Exit Sub
@@ -333,7 +331,7 @@ Private Sub ListBox3_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift
     End If
 End Sub
 '==========================================================
-' ЗАГРУЗКА ПОРТФЕЛЕЙ ДЛЯ ВЫДЕЛЕННЫХ ЭМИТЕНТОВ
+' ЗАГРУЗКА ПОРТФЕЛЕЙ
 '==========================================================
 Private Sub LoadPortfolioForSelectedIssuers()
     Dim i As Long
@@ -352,12 +350,8 @@ Private Sub LoadPortfolioForSelectedIssuers()
             issuer = CStr(Me.ListBox3.List(i, 0))
             If PortfolioSettings.Exists(issuer) Then
                 settings = PortfolioSettings(issuer)
-                If Not CBool(settings(0)) Then
-                    allP1 = False
-                End If
-                If Not CBool(settings(1)) Then
-                    allP2 = False
-                End If
+                If Not CBool(settings(0)) Then allP1 = False
+                If Not CBool(settings(1)) Then allP2 = False
             Else
                 allP1 = False
                 allP2 = False
@@ -367,8 +361,8 @@ Private Sub LoadPortfolioForSelectedIssuers()
     If selectedCount = 0 Then
         ActiveIssuer = ""
         IsLoadingPortfolio = True
-        Me.Портфель_1.value = False
-        Me.Портфель_2.value = False
+        Me.Портфель_1.Value = False
+        Me.Портфель_2.Value = False
         IsLoadingPortfolio = False
         Exit Sub
     End If
@@ -383,8 +377,8 @@ Private Sub LoadPortfolioForSelectedIssuers()
         ActiveIssuer = ""
     End If
     IsLoadingPortfolio = True
-    Me.Портфель_1.value = allP1
-    Me.Портфель_2.value = allP2
+    Me.Портфель_1.Value = allP1
+    Me.Портфель_2.Value = allP2
     IsLoadingPortfolio = False
 End Sub
 '==========================================================
@@ -412,22 +406,20 @@ Private Sub ApplyPortfolioToSelectedIssuers(ByVal portfolioNumber As Long)
     Dim newSettings(0 To 1) As Boolean
     Dim checkboxValue As Boolean
     If portfolioNumber = 1 Then
-        checkboxValue = (Me.Портфель_1.value = True)
+        checkboxValue = (Me.Портфель_1.Value = True)
     Else
-        checkboxValue = (Me.Портфель_2.value = True)
+        checkboxValue = (Me.Портфель_2.Value = True)
     End If
     For i = 0 To Me.ListBox3.ListCount - 1
-        If Me.ListBox3.Selected(i) Then
-            selectedCount = selectedCount + 1
-        End If
+        If Me.ListBox3.Selected(i) Then selectedCount = selectedCount + 1
     Next i
     If selectedCount = 0 Then
         MsgBox "Выберите хотя бы одного эмитента в ListBox3.", vbExclamation, "Эмитент не выбран"
         IsLoadingPortfolio = True
         If portfolioNumber = 1 Then
-            Me.Портфель_1.value = False
+            Me.Портфель_1.Value = False
         Else
-            Me.Портфель_2.value = False
+            Me.Портфель_2.Value = False
         End If
         IsLoadingPortfolio = False
         Exit Sub
@@ -476,7 +468,7 @@ Private Sub UpdateSelectedIssuerList()
         IsLoadingPortfolio = False
         Exit Sub
     End If
-    keys = SelectedIssuers.keys
+    keys = SelectedIssuers.Keys
     For Each key In keys
         Me.ListBox3.AddItem CStr(key)
         rowIndex = Me.ListBox3.ListCount - 1
@@ -563,7 +555,7 @@ Private Sub CommandButton1_Click()
     Set OutputRows = New Collection
     Me.ListBox1.Clear
     Application.ScreenUpdating = False
-    keys = SelectedIssuers.keys
+    keys = SelectedIssuers.Keys
     For Each issuer In keys
         DebugLog "----------------------------------------"
         DebugLog "Обработка эмитента: [" & CStr(issuer) & "]"
@@ -585,10 +577,13 @@ Private Sub CommandButton1_Click()
     Next issuer
     PutOutputToListBox
     Application.ScreenUpdating = True
+    DebugLog "========================================"
+    DebugLog "ФОРМИРОВАНИЕ ЗАВЕРШЕНО"
+    DebugLog "Обработано портфелей = " & processedCount
+    DebugLog "Строк результата = " & OutputRows.Count
+    DebugLog "========================================"
     If OutputRows.Count = 0 Then
-        MsgBox "Для выбранных эмитентов и назначенных портфелей данные не найдены.", _
-               vbInformation, "Результат"
-        Exit Sub
+        MsgBox "Для выбранных эмитентов и назначенных портфелей данные не найдены.", vbInformation, "Результат"
     End If
     Exit Sub
 ErrorHandler:
@@ -599,9 +594,7 @@ ErrorHandler:
     DebugLog "Err.Number = " & Err.Number
     DebugLog "Err.Description = " & Err.Description
     DebugLog "========================================"
-    MsgBox "Ошибка при формировании данных:" & vbCrLf & _
-           Err.Number & " - " & Err.Description, _
-           vbCritical, "Ошибка"
+    MsgBox "Ошибка при формировании данных:" & vbCrLf & Err.Number & " - " & Err.Description, vbCritical, "Ошибка"
 End Sub
 '==========================================================
 ' ФОРМИРОВАНИЕ ДАННЫХ ПОРТФЕЛЯ
@@ -611,6 +604,7 @@ Private Sub BuildPortfolioData(ByVal issuer As String, ByVal portfolioNumber As 
     Dim clcredSheet As String
     Dim dllSheet As String
     Dim limitGroup As String
+    Dim issuerCode As String
     ReDim rowData(0 To OUTPUT_COLUMNS - 1)
     If portfolioNumber = 1 Then
         clcredSheet = "CLCRED1"
@@ -624,6 +618,9 @@ Private Sub BuildPortfolioData(ByVal issuer As String, ByVal portfolioNumber As 
     DebugLog "----------------------------------------"
     DebugLog "ФОРМИРОВАНИЕ ПОРТФЕЛЯ " & portfolioNumber
     DebugLog "Issuer = [" & issuer & "]"
+    DebugLog "CLCRED = [" & clcredSheet & "]"
+    DebugLog "DLL = [" & dllSheet & "]"
+    DebugLog "LimitGroup = [" & limitGroup & "]"
     ClearRowData rowData
     rowData(COL_ISSUER) = issuer
     rowData(COL_PORTFOLIO) = "Портфель " & portfolioNumber
@@ -632,14 +629,27 @@ Private Sub BuildPortfolioData(ByVal issuer As String, ByVal portfolioNumber As 
     Else
         DebugLog "Лист " & clcredSheet & " отсутствует."
     End If
+    issuerCode = Trim$(CStr(rowData(COL_CODE)))
+    DebugLog "Code из CLCRED = [" & issuerCode & "]"
+    If Len(issuerCode) = 0 Then
+        DebugLog "ОШИБКА: Code не найден. FPL/HML/DLL не проверяются."
+        AddOutputRow rowData
+        Exit Sub
+    End If
     If SheetExists("FPL", SourceWB) Then
-        GetLimitExposureData "FPL", issuer, limitGroup, rowData, COL_FPL_LIMIT, COL_FPL_EXPOSURE
+        GetLimitExposureDataByIssuerCode "FPL", issuerCode, limitGroup, rowData, COL_FPL_LIMIT, COL_FPL_EXPOSURE
+    Else
+        DebugLog "Лист FPL отсутствует."
     End If
     If SheetExists("HML", SourceWB) Then
-        GetLimitExposureData "HML", issuer, limitGroup, rowData, COL_HML_LIMIT, COL_HML_EXPOSURE
+        GetLimitExposureDataByIssuerCode "HML", issuerCode, limitGroup, rowData, COL_HML_LIMIT, COL_HML_EXPOSURE
+    Else
+        DebugLog "Лист HML отсутствует."
     End If
     If SheetExists(dllSheet, SourceWB) Then
-        GetLimitExposureData dllSheet, issuer, "", rowData, COL_DLL_LIMIT, COL_DLL_EXPOSURE
+        GetLimitExposureDataByIssuerCode dllSheet, issuerCode, limitGroup, rowData, COL_DLL_LIMIT, COL_DLL_EXPOSURE
+    Else
+        DebugLog "Лист " & dllSheet & " отсутствует."
     End If
     AddOutputRow rowData
 End Sub
@@ -661,37 +671,53 @@ Private Function GetCLCREDData(ByVal sheetName As String, ByVal issuer As String
     Dim commentCol As Long
     Dim lastRow As Long
     Dim r As Long
+    Dim foundIssuer As Long
     GetCLCREDData = False
+    On Error GoTo ErrorHandler
     Set ws = SourceWB.Worksheets(sheetName)
     DebugLog "----------------------------------------"
     DebugLog "ЧТЕНИЕ CLCRED"
-    DebugLog "Лист = " & sheetName
+    DebugLog "Лист = [" & sheetName & "]"
     issuerCol = GetHeaderColumn(ws, "Issuer")
     assetCol = GetHeaderColumn(ws, "Asset")
     isinCol = GetHeaderColumn(ws, "ISIN")
     tickerCol = GetHeaderColumn(ws, "ticker")
     zeusCol = GetHeaderColumn(ws, "ZeusCode")
-    If zeusCol = 0 Then
-        zeusCol = GetHeaderColumn(ws, "Zeus")
-    End If
+    If zeusCol = 0 Then zeusCol = GetHeaderColumn(ws, "Zeus")
     codeCol = GetHeaderColumn(ws, "Code")
-    If codeCol = 0 Then
-        codeCol = GetHeaderColumn(ws, "IssuerCode")
-    End If
+    If codeCol = 0 Then codeCol = GetHeaderColumn(ws, "IssuerCode")
     ratingCol = GetHeaderColumn(ws, "Rating")
     limitCol = GetHeaderColumn(ws, "Limit")
     exposureCol = GetHeaderColumn(ws, "Exposure")
     expirationCol = GetHeaderColumn(ws, "LimitExpiration")
     commentCol = GetHeaderColumn(ws, "Comment")
+    DebugLog "Колонки CLCRED:"
+    DebugLog "  Issuer = " & issuerCol
+    DebugLog "  Asset = " & assetCol
+    DebugLog "  ISIN = " & isinCol
+    DebugLog "  ticker = " & tickerCol
+    DebugLog "  Zeus = " & zeusCol
+    DebugLog "  Code = " & codeCol
+    DebugLog "  Rating = " & ratingCol
+    DebugLog "  Limit = " & limitCol
+    DebugLog "  Exposure = " & exposureCol
+    DebugLog "  LimitExpiration = " & expirationCol
+    DebugLog "  Comment = " & commentCol
     If issuerCol = 0 Then
         DebugLog "ОШИБКА: Issuer не найден."
         Exit Function
     End If
-    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
+    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).Row
+    DebugLog "Последняя строка " & sheetName & " = " & lastRow
     For r = 2 To lastRow
         If StrComp(Trim$(GetCellValue(ws, r, issuerCol)), issuer, vbTextCompare) = 0 Then
+            foundIssuer = foundIssuer + 1
+            DebugLog "Issuer найден в строке " & r
+            DebugLog "  Asset = [" & GetCellValue(ws, r, assetCol) & "]"
+            DebugLog "  ISIN = [" & GetCellValue(ws, r, isinCol) & "]"
+            DebugLog "  ticker = [" & GetCellValue(ws, r, tickerCol) & "]"
             If IsAggregateRow(ws, r, assetCol, isinCol, tickerCol) Then
-                DebugLog "АГРЕГИРОВАННАЯ СТРОКА CLCRED: " & r
+                DebugLog "  >>> АГРЕГИРОВАННАЯ СТРОКА"
                 rowData(COL_ISSUER) = GetCellValue(ws, r, issuerCol)
                 rowData(COL_ZEUS) = GetCellValue(ws, r, zeusCol)
                 rowData(COL_CODE) = GetCellValue(ws, r, codeCol)
@@ -700,19 +726,31 @@ Private Function GetCLCREDData(ByVal sheetName As String, ByVal issuer As String
                 rowData(COL_CLCRED_EXPOSURE) = GetCellValue(ws, r, exposureCol)
                 rowData(COL_EXPIRATION) = ReadExpiration(ws, r, expirationCol)
                 rowData(COL_COMMENT) = ReadComment(ws, r, commentCol)
+                DebugLog "  Code = [" & CStr(rowData(COL_CODE)) & "]"
+                DebugLog "  Limit = [" & CStr(rowData(COL_CLCRED_LIMIT)) & "]"
+                DebugLog "  Exposure = [" & CStr(rowData(COL_CLCRED_EXPOSURE)) & "]"
+                DebugLog "  Expiration = [" & CStr(rowData(COL_EXPIRATION)) & "]"
                 GetCLCREDData = True
                 Exit Function
+            Else
+                DebugLog "  >>> НЕ агрегированная строка"
             End If
         End If
     Next r
+    DebugLog "Количество найденных строк Issuer = " & foundIssuer
     DebugLog "Агрегированная строка CLCRED НЕ найдена."
+    Exit Function
+ErrorHandler:
+    DebugLog "ОШИБКА GetCLCREDData"
+    DebugLog "Err.Number = " & Err.Number
+    DebugLog "Err.Description = " & Err.Description
 End Function
 '==========================================================
-' LIMIT / EXPOSURE
+' LIMIT / EXPOSURE ПО ISSUERCODE
 '==========================================================
-Private Sub GetLimitExposureData(ByVal sheetName As String, ByVal issuer As String, ByVal requiredLimitGroup As String, ByRef rowData() As Variant, ByVal resultLimitIndex As Long, ByVal resultExposureIndex As Long)
+Private Sub GetLimitExposureDataByIssuerCode(ByVal sheetName As String, ByVal issuerCode As String, ByVal requiredLimitGroup As String, ByRef rowData() As Variant, ByVal resultLimitIndex As Long, ByVal resultExposureIndex As Long)
     Dim ws As Worksheet
-    Dim issuerCol As Long
+    Dim issuerCodeCol As Long
     Dim limitGroupCol As Long
     Dim assetCol As Long
     Dim isinCol As Long
@@ -721,52 +759,100 @@ Private Sub GetLimitExposureData(ByVal sheetName As String, ByVal issuer As Stri
     Dim exposureCol As Long
     Dim lastRow As Long
     Dim r As Long
+    Dim codeMatches As Long
+    Dim groupMatches As Long
+    Dim aggregateMatches As Long
+    Dim currentCode As String
+    Dim currentGroup As String
+    On Error GoTo ErrorHandler
     Set ws = SourceWB.Worksheets(sheetName)
-    DebugLog "----------------------------------------"
-    DebugLog "ЧТЕНИЕ " & sheetName
-    issuerCol = GetHeaderColumn(ws, "Issuer")
+    DebugLog "========================================"
+    DebugLog "ПОИСК ДАННЫХ: " & sheetName
+    DebugLog "Ищем IssuerCode = [" & issuerCode & "]"
+    DebugLog "Ищем LimitGroup = [" & requiredLimitGroup & "]"
+    DebugLog "========================================"
+    issuerCodeCol = GetHeaderColumn(ws, "IssuerCode")
     limitGroupCol = GetHeaderColumn(ws, "LimitGroup")
     assetCol = GetHeaderColumn(ws, "Asset")
     isinCol = GetHeaderColumn(ws, "ISIN")
     tickerCol = GetHeaderColumn(ws, "ticker")
     limitCol = GetHeaderColumn(ws, "Limit")
     exposureCol = GetHeaderColumn(ws, "Exposure")
-    If issuerCol = 0 Then
-        DebugLog "Issuer отсутствует на листе " & sheetName
+    DebugLog "НАЙДЕННЫЕ КОЛОНКИ " & sheetName & ":"
+    DebugLog "  IssuerCode = " & issuerCodeCol
+    DebugLog "  LimitGroup = " & limitGroupCol
+    DebugLog "  Asset = " & assetCol
+    DebugLog "  ISIN = " & isinCol
+    DebugLog "  ticker = " & tickerCol
+    DebugLog "  Limit = " & limitCol
+    DebugLog "  Exposure = " & exposureCol
+    If issuerCodeCol = 0 Then
+        DebugLog "ОШИБКА: IssuerCode не найден."
         Exit Sub
     End If
-    If Len(requiredLimitGroup) > 0 Then
-        If limitGroupCol = 0 Then
-            DebugLog "ОШИБКА: LimitGroup отсутствует на " & sheetName
-            Exit Sub
-        End If
+    If limitGroupCol = 0 Then
+        DebugLog "ОШИБКА: LimitGroup не найден."
+        Exit Sub
     End If
     If limitCol = 0 And exposureCol = 0 Then
-        DebugLog "Limit и Exposure отсутствуют на " & sheetName
+        DebugLog "ОШИБКА: Limit и Exposure не найдены."
         Exit Sub
     End If
-    lastRow = ws.Cells(ws.Rows.Count, issuerCol).End(xlUp).row
+    lastRow = ws.Cells(ws.Rows.Count, issuerCodeCol).End(xlUp).Row
+    DebugLog "Последняя строка " & sheetName & " = " & lastRow
     For r = 2 To lastRow
-        If StrComp(Trim$(GetCellValue(ws, r, issuerCol)), issuer, vbTextCompare) = 0 Then
-            If Len(requiredLimitGroup) > 0 Then
-                If StrComp(Trim$(GetCellValue(ws, r, limitGroupCol)), requiredLimitGroup, vbTextCompare) <> 0 Then
-                    GoTo NextRow
+        currentCode = Trim$(GetCellValue(ws, r, issuerCodeCol))
+        If StrComp(currentCode, Trim$(issuerCode), vbTextCompare) = 0 Then
+            codeMatches = codeMatches + 1
+            currentGroup = Trim$(GetCellValue(ws, r, limitGroupCol))
+            DebugLog "----------------------------------------"
+            DebugLog "IssuerCode найден в строке " & r
+            DebugLog "  IssuerCode = [" & currentCode & "]"
+            DebugLog "  LimitGroup = [" & currentGroup & "]"
+            DebugLog "  Asset = [" & GetCellValue(ws, r, assetCol) & "]"
+            DebugLog "  ISIN = [" & GetCellValue(ws, r, isinCol) & "]"
+            DebugLog "  ticker = [" & GetCellValue(ws, r, tickerCol) & "]"
+            If StrComp(currentGroup, requiredLimitGroup, vbTextCompare) = 0 Then
+                groupMatches = groupMatches + 1
+                DebugLog "  >>> LimitGroup совпал"
+                If IsAggregateRow(ws, r, assetCol, isinCol, tickerCol) Then
+                    aggregateMatches = aggregateMatches + 1
+                    DebugLog "  >>> АГРЕГИРОВАННАЯ СТРОКА НАЙДЕНА"
+                    If limitCol > 0 Then
+                        rowData(resultLimitIndex) = GetCellValue(ws, r, limitCol)
+                        DebugLog "  Limit = [" & CStr(rowData(resultLimitIndex)) & "]"
+                    End If
+                    If exposureCol > 0 Then
+                        rowData(resultExposureIndex) = GetCellValue(ws, r, exposureCol)
+                        DebugLog "  Exposure = [" & CStr(rowData(resultExposureIndex)) & "]"
+                    End If
+                    Exit Sub
+                Else
+                    DebugLog "  >>> Строка НЕ агрегированная"
                 End If
-            End If
-            If IsAggregateRow(ws, r, assetCol, isinCol, tickerCol) Then
-                DebugLog "Агрегированная строка найдена: " & r
-                If limitCol > 0 Then
-                    rowData(resultLimitIndex) = GetCellValue(ws, r, limitCol)
-                End If
-                If exposureCol > 0 Then
-                    rowData(resultExposureIndex) = GetCellValue(ws, r, exposureCol)
-                End If
-                Exit Sub
+            Else
+                DebugLog "  >>> LimitGroup НЕ совпал"
+                DebugLog "  Требовалось = [" & requiredLimitGroup & "]"
+                DebugLog "  Получено = [" & currentGroup & "]"
             End If
         End If
-NextRow:
     Next r
-    DebugLog "Агрегированные данные " & sheetName & " не найдены."
+    DebugLog "========================================"
+    DebugLog "РЕЗУЛЬТАТ ПОИСКА " & sheetName
+    DebugLog "Совпадений IssuerCode = " & codeMatches
+    DebugLog "Совпадений LimitGroup = " & groupMatches
+    DebugLog "Совпадений агрегированной строки = " & aggregateMatches
+    If aggregateMatches = 0 Then DebugLog "ДАННЫЕ НЕ НАЙДЕНЫ"
+    DebugLog "========================================"
+    Exit Sub
+ErrorHandler:
+    DebugLog "========================================"
+    DebugLog "ОШИБКА GetLimitExposureDataByIssuerCode"
+    DebugLog "Sheet = " & sheetName
+    DebugLog "IssuerCode = [" & issuerCode & "]"
+    DebugLog "Err.Number = " & Err.Number
+    DebugLog "Err.Description = " & Err.Description
+    DebugLog "========================================"
 End Sub
 '==========================================================
 ' AGGREGATE ROW
@@ -786,13 +872,11 @@ Private Function IsEmptyValue(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal
     IsEmptyValue = True
     If colNum = 0 Then Exit Function
     On Error GoTo ExitFunction
-    value = ws.Cells(rowNum, colNum).value
+    value = ws.Cells(rowNum, colNum).Value
     If IsError(value) Then Exit Function
     If IsEmpty(value) Then Exit Function
     If IsNull(value) Then Exit Function
-    If Len(Trim$(CStr(value))) > 0 Then
-        IsEmptyValue = False
-    End If
+    If Len(Trim$(CStr(value))) > 0 Then IsEmptyValue = False
 ExitFunction:
 End Function
 '==========================================================
@@ -805,7 +889,7 @@ Private Function ReadExpiration(ByVal ws As Worksheet, ByVal rowNum As Long, ByV
     ReadExpiration = ""
     If colNum = 0 Then Exit Function
     On Error GoTo SafeExit
-    value = ws.Cells(rowNum, colNum).value
+    value = ws.Cells(rowNum, colNum).Value
     If IsError(value) Then Exit Function
     If IsEmpty(value) Then Exit Function
     If IsNull(value) Then Exit Function
@@ -813,7 +897,7 @@ Private Function ReadExpiration(ByVal ws As Worksheet, ByVal rowNum As Long, ByV
     If Len(Trim$(textValue)) = 0 Then Exit Function
     If IsDate(value) Then
         dt = CDate(value)
-        ReadExpiration = Format$(dt, "dd/mm/yyyy")
+        ReadExpiration = Format$(dt, "dd.mm.yyyy")
     Else
         ReadExpiration = textValue
     End If
@@ -829,7 +913,7 @@ Private Function ReadComment(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal 
     ReadComment = ""
     If colNum = 0 Then Exit Function
     On Error GoTo SafeExit
-    value = ws.Cells(rowNum, colNum).value
+    value = ws.Cells(rowNum, colNum).Value
     If IsError(value) Then Exit Function
     If IsEmpty(value) Then Exit Function
     If IsNull(value) Then Exit Function
@@ -848,13 +932,11 @@ Private Sub AddOutputRow(ByRef rowData() As Variant)
     For c = 0 To OUTPUT_COLUMNS - 1
         newRow(c) = rowData(c)
     Next c
-    If OutputRows Is Nothing Then
-        Set OutputRows = New Collection
-    End If
+    If OutputRows Is Nothing Then Set OutputRows = New Collection
     OutputRows.Add newRow
 End Sub
 '==========================================================
-' ВЫВОД РЕЗУЛЬТАТА В LISTBOX1
+' ВЫВОД В LISTBOX1
 '==========================================================
 Private Sub PutOutputToListBox()
     Dim listData() As Variant
@@ -883,23 +965,22 @@ ListBoxError:
     DebugLog "Err.Number = " & Err.Number
     DebugLog "Err.Description = " & Err.Description
     DebugLog "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-    MsgBox "Ошибка при заполнении результата:" & vbCrLf & _
-           Err.Number & " - " & Err.Description, _
-           vbCritical, "Ошибка"
+    MsgBox "Ошибка при заполнении результата:" & vbCrLf & Err.Number & " - " & Err.Description, vbCritical, "Ошибка"
 End Sub
 '==========================================================
 ' SAFE VALUE ДЛЯ LISTBOX
 '==========================================================
 Private Function SafeListValue(ByVal value As Variant) As String
-    SafeListValue = ""
+    SafeListValue = "-"
     On Error GoTo SafeExit
     If IsError(value) Then Exit Function
     If IsNull(value) Then Exit Function
     If IsEmpty(value) Then Exit Function
+    If Len(Trim$(CStr(value))) = 0 Then Exit Function
     SafeListValue = CStr(value)
     Exit Function
 SafeExit:
-    SafeListValue = ""
+    SafeListValue = "-"
 End Function
 '==========================================================
 ' ПОЛУЧЕНИЕ ЗНАЧЕНИЯ ЯЧЕЙКИ
@@ -909,7 +990,7 @@ Private Function GetCellValue(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal
     GetCellValue = ""
     If colNum = 0 Then Exit Function
     On Error GoTo SafeExit
-    value = ws.Cells(rowNum, colNum).value
+    value = ws.Cells(rowNum, colNum).Value
     If IsError(value) Then Exit Function
     If IsEmpty(value) Then Exit Function
     If IsNull(value) Then Exit Function
@@ -929,8 +1010,8 @@ Private Function GetHeaderColumn(ByVal ws As Worksheet, ByVal headerName As Stri
     On Error GoTo SafeExit
     lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
     For c = 1 To lastCol
-        If Not IsError(ws.Cells(1, c).value) Then
-            currentHeader = Trim$(CStr(ws.Cells(1, c).value))
+        If Not IsError(ws.Cells(1, c).Value) Then
+            currentHeader = Trim$(CStr(ws.Cells(1, c).Value))
             If StrComp(currentHeader, headerName, vbTextCompare) = 0 Then
                 GetHeaderColumn = c
                 Exit Function
@@ -946,11 +1027,15 @@ Private Function SheetExists(ByVal sheetName As String, ByVal wb As Workbook) As
     Dim ws As Worksheet
     SheetExists = False
     If wb Is Nothing Then Exit Function
+    DebugLog "Проверяем лист [" & sheetName & "]..."
     On Error Resume Next
     Set ws = wb.Worksheets(sheetName)
     On Error GoTo 0
     If Not ws Is Nothing Then
         SheetExists = True
+        DebugLog "OK: лист [" & sheetName & "] существует."
+    Else
+        DebugLog "ОШИБКА: лист [" & sheetName & "] не найден."
     End If
 End Function
 '==========================================================
@@ -980,6 +1065,10 @@ Private Sub CommandButton3_Click()
     Dim lastRow As Long
     Dim skipColumn As Boolean
     Dim rowsWritten As Long
+    Dim valueText As String
+    Dim dateValue As Date
+    Dim sourceDate As String
+    Dim numericValue As Double
     On Error GoTo ErrorHandler
     DebugLog "========================================"
     DebugLog "НАЖАТА CommandButton3"
@@ -997,6 +1086,7 @@ Private Sub CommandButton3_Click()
     End If
     startRow = 5
     rowsWritten = Me.ListBox1.ListCount
+    lastRow = startRow + rowsWritten - 1
     Application.ScreenUpdating = False
     Application.EnableEvents = False
     For r = 0 To Me.ListBox1.ListCount - 1
@@ -1014,13 +1104,47 @@ Private Sub CommandButton3_Click()
                     Exit Do
                 End If
             Loop
-            ws.Cells(startRow + r, targetCol).value = SafeListValue(Me.ListBox1.List(r, c))
+            valueText = SafeListValue(Me.ListBox1.List(r, c))
+            If c = COL_EXPIRATION Then
+                sourceDate = Trim$(CStr(Me.ListBox1.List(r, c)))
+                If Len(sourceDate) > 0 And sourceDate <> "-" And IsDate(sourceDate) Then
+                    dateValue = CDate(sourceDate)
+                    dateValue = DateAdd("d", -7, dateValue)
+                    dateValue = DateAdd("yyyy", 1, dateValue)
+                    ws.Cells(startRow + r, targetCol).Value = dateValue
+                    ws.Cells(startRow + r, targetCol).NumberFormat = "dd.mm.yyyy"
+                    DebugLog "T" & (startRow + r) & ": " & sourceDate & " -> " & Format$(dateValue, "dd.mm.yyyy")
+                Else
+                    ws.Cells(startRow + r, targetCol).Value = "-"
+                End If
+            Else
+                ws.Cells(startRow + r, targetCol).Value = valueText
+            End If
+            If IsNumericOutputColumn(targetCol) Then
+                If valueText <> "-" Then
+                    If IsNumeric(valueText) Then
+                        numericValue = CDbl(valueText)
+                        ws.Cells(startRow + r, targetCol).Value = Round(numericValue, 2)
+                        ws.Cells(startRow + r, targetCol).NumberFormat = "#,##0.00"
+                    End If
+                End If
+            End If
             targetCol = targetCol + 1
         Next c
     Next r
-    lastRow = startRow + rowsWritten - 1
+    ws.Range("B2:B" & lastRow).Font.Bold = True
     Application.EnableEvents = True
     Application.ScreenUpdating = True
+    DebugLog "========================================"
+    DebugLog "ЗАПИСЬ ЗАВЕРШЕНА"
+    DebugLog "Записано строк: " & rowsWritten
+    DebugLog "Диапазон строк: " & startRow & " - " & lastRow
+    DebugLog "Пустые значения -> -"
+    DebugLog "Числа -> округление 2 знака + разделитель разрядов"
+    DebugLog "B2:B" & lastRow & " -> полужирный"
+    DebugLog "T -> дата - 7 дней + 1 год"
+    DebugLog "Пропущенные колонки: F, J, M, P, S"
+    DebugLog "========================================"
     Unload Me
     Exit Sub
 ErrorHandler:
@@ -1031,10 +1155,19 @@ ErrorHandler:
     DebugLog "Err.Number = " & Err.Number
     DebugLog "Err.Description = " & Err.Description
     DebugLog "========================================"
-    MsgBox "Ошибка при записи данных на Sheet1:" & vbCrLf & _
-           Err.Number & " - " & Err.Description, _
-           vbCritical, "Ошибка"
+    MsgBox "Ошибка при записи данных на Sheet1:" & vbCrLf & Err.Number & " - " & Err.Description, vbCritical, "Ошибка"
 End Sub
+'==========================================================
+' ЧИСЛОВЫЕ КОЛОНКИ SHEET1
+'==========================================================
+Private Function IsNumericOutputColumn(ByVal targetCol As Long) As Boolean
+    Select Case targetCol
+        Case 7, 8, 9, 11, 12, 14, 15, 17, 18
+            IsNumericOutputColumn = True
+        Case Else
+            IsNumericOutputColumn = False
+    End Select
+End Function
 '==========================================================
 ' ЗАКРЫТИЕ USERFORM
 '==========================================================
