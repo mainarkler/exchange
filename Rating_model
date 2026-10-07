@@ -324,58 +324,38 @@ Private Function GetINN(ByVal issuerId As String) As String
 
 End Function
 
-Private Function GetFirstLimitByIssuer( _
-    ByVal sheetName As String, _
-    ByVal issuer As String) As Variant
-
+Private Function GetFirstLimitByIssuer(ByVal sheetName As String, ByVal issuer As String) As Variant
     Dim ws As Worksheet
     Dim colIssuer As Long
     Dim colLimit As Long
+    Dim colIndustry As Long
     Dim lastRow As Long
     Dim r As Long
     Dim currentIssuer As String
-
+    Dim industry As String
     On Error GoTo ErrorHandler
-
     If Not SheetExists(SourceWB, sheetName) Then Exit Function
-
     Set ws = SourceWB.Worksheets(sheetName)
-
     colIssuer = GetHeaderColumn(ws, "Issuer")
     colLimit = GetHeaderColumn(ws, "Limit")
-
+    colIndustry = GetIndustryColumn(ws)
     If colIssuer = 0 Then Exit Function
     If colLimit = 0 Then Exit Function
-
-    lastRow = ws.Cells( _
-        ws.Rows.Count, _
-        colIssuer).End(xlUp).Row
-
+    If colIndustry = 0 Then Exit Function
+    lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
     For r = 2 To lastRow
-
-        currentIssuer = SafeString( _
-            GetCellValue(ws.Cells(r, colIssuer)))
-
-        If StrComp( _
-            Trim$(currentIssuer), _
-            Trim$(issuer), _
-            vbTextCompare) = 0 Then
-
-            GetFirstLimitByIssuer = _
-                GetCellValue(ws.Cells(r, colLimit))
-
-            Exit Function
-
+        currentIssuer = SafeString(GetCellValue(ws.Cells(r, colIssuer)))
+        If StrComp(Trim$(currentIssuer), Trim$(issuer), vbTextCompare) = 0 Then
+            industry = SafeString(GetCellValue(ws.Cells(r, colIndustry)))
+            If Len(Trim$(industry)) > 0 Then
+                GetFirstLimitByIssuer = GetCellValue(ws.Cells(r, colLimit))
+                Exit Function
+            End If
         End If
-
     Next r
-
     Exit Function
-
 ErrorHandler:
-
     GetFirstLimitByIssuer = ""
-
 End Function
 
 Private Function GetFirstCLCONLimit( _
