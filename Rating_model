@@ -89,47 +89,47 @@ Public Sub BuildIssuerTable()
     wsResult.Cells(1, 9).Value = "CLCON2"
     wsResult.Cells(1, 10).Value = "Отрасль"
     outputRow = RESULT_START_ROW
-    For r = 2 To lastRow
-        issuer = SafeString(wsBase.Cells(r, colIssuer).Value)
-        If Len(Trim$(issuer)) > 0 Then
-            code = SafeString(wsBase.Cells(r, colCode).Value)
-            If colRating > 0 Then
-                rating = SafeString(wsBase.Cells(r, colRating).Value)
-            Else
-                rating = ""
-            End If
-            If colIndustry > 0 Then
-                industry = SafeString(wsBase.Cells(r, colIndustry).Value)
-            Else
-                industry = ""
-            End If
-            wsResult.Cells(outputRow, 2).Value = issuer
-            wsResult.Cells(outputRow, 3).Value = code
-            wsResult.Cells(outputRow, 4).Value = rating
-            wsResult.Cells(outputRow, 5).Value = ""
-            key = Trim$(issuer)
-            If DictCRED1.Exists(key) Then
-                value = DictCRED1(key)
-                wsResult.Cells(outputRow, 6).Value = value
-            End If
-            If DictCRED2.Exists(key) Then
-                value = DictCRED2(key)
-                wsResult.Cells(outputRow, 7).Value = value
-            End If
-            key = Trim$(code)
-            If DictCON1.Exists(key) Then
-                value = DictCON1(key)
-                wsResult.Cells(outputRow, 8).Value = value
-            End If
-            If DictCON2.Exists(key) Then
-                value = DictCON2(key)
-                wsResult.Cells(outputRow, 9).Value = value
-            End If
-            wsResult.Cells(outputRow, 10).Value = industry
-            outputRow = outputRow + 1
+For r = 2 To lastRow
+    issuer = Trim$(SafeString(wsBase.Cells(r, colIssuer).Value))
+    If colIndustry > 0 Then
+        industry = Trim$(SafeString(wsBase.Cells(r, colIndustry).Value))
+    Else
+        industry = ""
+    End If
+    If Len(issuer) > 0 And Len(industry) > 0 Then
+        code = SafeString(wsBase.Cells(r, colCode).Value)
+        If colRating > 0 Then
+            rating = SafeString(wsBase.Cells(r, colRating).Value)
+        Else
+            rating = ""
         End If
-    Next r
-    wsResult.Range("B1:J1").Font.Bold = True
+        wsResult.Cells(outputRow, 2).Value = issuer
+        wsResult.Cells(outputRow, 3).Value = code
+        wsResult.Cells(outputRow, 4).Value = rating
+        wsResult.Cells(outputRow, 5).Value = ""
+        key = Trim$(issuer)
+        If DictCRED1.Exists(key) Then
+            value = DictCRED1(key)
+            wsResult.Cells(outputRow, 6).Value = value
+        End If
+        If DictCRED2.Exists(key) Then
+            value = DictCRED2(key)
+            wsResult.Cells(outputRow, 7).Value = value
+        End If
+        key = Trim$(code)
+        If DictCON1.Exists(key) Then
+            value = DictCON1(key)
+            wsResult.Cells(outputRow, 8).Value = value
+        End If
+        If DictCON2.Exists(key) Then
+            value = DictCON2(key)
+            wsResult.Cells(outputRow, 9).Value = value
+        End If
+        wsResult.Cells(outputRow, 10).Value = industry
+        outputRow = outputRow + 1
+    End If
+Next r
+wsResult.Range("B1:J1").Font.Bold = True
     wsResult.Range("B:J").EntireColumn.AutoFit
 CleanExit:
     On Error Resume Next
