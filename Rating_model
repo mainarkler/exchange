@@ -1,14 +1,21 @@
 Option Explicit
 Private Const INITIAL_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers"
 Private Const INN_ID_FILE As String = "C:\Путь\ИНН_id.xlsx"
+Private Const RESULT_SHEET As String = "Sheet1"
 Private Const RESULT_START_ROW As Long = 2
 Private Const RESULT_START_COL As Long = 2
 Private SourceWB As Workbook
 Private INNWB As Workbook
-Private INNDict As Object
+Private SourceWasAlreadyOpen As Boolean
+Private INNWasAlreadyOpen As Boolean
+Private DictINN As Object
+Private DictCRED1 As Object
+Private DictCRED2 As Object
+Private DictCON1 As Object
+Private DictCON2 As Object
 Public Sub BuildIssuerTable()
-    Dim fd As FileDialog
     Dim filePath As String
+    Dim fd As FileDialog
     Dim wsResult As Worksheet
     Dim wsBase As Worksheet
     Dim lastRow As Long
@@ -22,17 +29,14 @@ Public Sub BuildIssuerTable()
     Dim code As String
     Dim rating As String
     Dim industry As String
-    Dim newRating As String
-    Dim clcred1 As Variant
-    Dim clcred2 As Variant
-    Dim clcon1 As Variant
-    Dim clcon2 As Variant
+    Dim key As String
+    Dim value As Variant
     On Error GoTo ErrorHandler
     Application.ScreenUpdating = False
     Application.EnableEvents = False
     Application.DisplayAlerts = False
     Application.AskToUpdateLinks = False
-    Set wsResult = ThisWorkbook.Worksheets("Sheet1")
+    Set wsResult = ThisWorkbook.Worksheets(RESULT_SHEET)
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
         .Title = "Выберите основной файл"
@@ -40,27 +44,27 @@ Public Sub BuildIssuerTable()
         .InitialFileName = INITIAL_FOLDER & "\"
         .Filters.Clear
         .Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
-        If .Show <> -1 Then GoTo SafeExit
+        If .Show <> -1 Then GoTo CleanExit
         filePath = .SelectedItems(1)
     End With
-    Set SourceWB = OpenWorkbookSafe(filePath)
+    Set SourceWB = OpenWorkbookReadOnly(filePath, SourceWasAlreadyOpen)
     If SourceWB Is Nothing Then
-        Err.Raise vbObjectError + 1000, , "Не удалось безопасно открыть выбранный файл."
+        Err.Raise vbObjectError + 1000, , "Не удалось открыть основной файл."
     End If
-    RemoveAllFilters SourceWB
-    If Not SheetExists(SourceWB, "CLCRED1") Then
-        Err.Raise vbObjectError + 1001, , "В выбранном файле отсутствует лист CLCRED1."
-    End If
-    If Not SheetExists(SourceWB, "CLCRED2") Then
-        Err.Raise vbObjectError + 1002, , "В выбранном файле отсутствует лист CLCRED2."
-    End If
-    If Not SheetExists(SourceWB, "CLCON") Then
-        Err.Raise vbObjectError + 1003, , "В выбранном файле отсутствует лист CLCON."
-    End If
-    LoadINNData
-    Set INNDict = CreateObject("Scripting.Dictionary")
-    INNDict.CompareMode = vbTextCompare
-    LoadINNDictionary
+    RemoveFiltersFromWorkbook SourceWB
+    ValidateSourceWorkbook SourceWB
+    Set DictCRED1 = CreateObject("Scripting.Dictionary")
+    Set DictCRED2 = CreateObject("Scripting.Dictionary")
+    Set DictCON1 = CreateObject("Scripting.Dictionary")
+    Set DictCON2 = CreateObject("Scripting.Dictionary")
+    DictCRED1.CompareMode = vbTextCompare
+    DictCRED2.CompareMode = vbTextCompare
+    DictCON1.CompareMode = vbTextCompare
+    DictCON2.CompareMode = vbTextCompare
+    LoadCredDictionary SourceWB.Worksheets("CLCRED1"), DictCRED1
+    LoadCredDictionary SourceWB.Worksheets("CLCRED2"), DictCRED2
+    LoadConDictionary SourceWB.Worksheets("CLCON"), DictCON1, DictCON2
+    LoadINNWorkbook
     Set wsBase = SourceWB.Worksheets("CLCRED2")
     colIssuer = GetHeaderColumn(wsBase, "Issuer")
     colCode = GetHeaderColumn(wsBase, "Code")
@@ -74,6 +78,7 @@ Public Sub BuildIssuerTable()
     End If
     lastRow = wsBase.Cells(wsBase.Rows.Count, colIssuer).End(xlUp).Row
     wsResult.Range("B2:J" & wsResult.Rows.Count).ClearContents
+    wsResult.Range("B1:J1").ClearContents
     wsResult.Cells(1, 2).Value = "Issuer"
     wsResult.Cells(1, 3).Value = "Code"
     wsResult.Cells(1, 4).Value = "Rating"
@@ -85,127 +90,238 @@ Public Sub BuildIssuerTable()
     wsResult.Cells(1, 10).Value = "Отрасль"
     outputRow = RESULT_START_ROW
     For r = 2 To lastRow
-        issuer = SafeString(GetCellValue(wsBase.Cells(r, colIssuer)))
-        If Len(issuer) > 0 Then
-            code = SafeString(GetCellValue(wsBase.Cells(r, colCode)))
+        issuer = SafeString(wsBase.Cells(r, colIssuer).Value)
+        If Len(Trim$(issuer)) > 0 Then
+            code = SafeString(wsBase.Cells(r, colCode).Value)
             If colRating > 0 Then
-                rating = SafeString(GetCellValue(wsBase.Cells(r, colRating)))
+                rating = SafeString(wsBase.Cells(r, colRating).Value)
             Else
                 rating = ""
             End If
             If colIndustry > 0 Then
-                industry = SafeString(GetCellValue(wsBase.Cells(r, colIndustry)))
+                industry = SafeString(wsBase.Cells(r, colIndustry).Value)
             Else
                 industry = ""
             End If
-            newRating = ""
-            clcred1 = GetFirstLimitByIssuer("CLCRED1", issuer)
-            clcred2 = GetFirstLimitByIssuer("CLCRED2", issuer)
-            clcon1 = GetFirstCLCONLimit(code, 1)
-            clcon2 = GetFirstCLCONLimit(code, 2)
             wsResult.Cells(outputRow, 2).Value = issuer
             wsResult.Cells(outputRow, 3).Value = code
             wsResult.Cells(outputRow, 4).Value = rating
-            wsResult.Cells(outputRow, 5).Value = newRating
-            wsResult.Cells(outputRow, 6).Value = clcred1
-            wsResult.Cells(outputRow, 7).Value = clcred2
-            wsResult.Cells(outputRow, 8).Value = clcon1
-            wsResult.Cells(outputRow, 9).Value = clcon2
+            wsResult.Cells(outputRow, 5).Value = ""
+            key = Trim$(issuer)
+            If DictCRED1.Exists(key) Then
+                value = DictCRED1(key)
+                wsResult.Cells(outputRow, 6).Value = value
+            End If
+            If DictCRED2.Exists(key) Then
+                value = DictCRED2(key)
+                wsResult.Cells(outputRow, 7).Value = value
+            End If
+            key = Trim$(code)
+            If DictCON1.Exists(key) Then
+                value = DictCON1(key)
+                wsResult.Cells(outputRow, 8).Value = value
+            End If
+            If DictCON2.Exists(key) Then
+                value = DictCON2(key)
+                wsResult.Cells(outputRow, 9).Value = value
+            End If
             wsResult.Cells(outputRow, 10).Value = industry
             outputRow = outputRow + 1
         End If
     Next r
     wsResult.Range("B1:J1").Font.Bold = True
     wsResult.Range("B:J").EntireColumn.AutoFit
-SafeExit:
+CleanExit:
     On Error Resume Next
-    Application.DisplayAlerts = False
-    If Not SourceWB Is Nothing Then
-        If SourceWB.Name <> ThisWorkbook.Name Then
-            SourceWB.Close SaveChanges:=False
-        End If
-    End If
-    If Not INNWB Is Nothing Then
-        If INNWB.Name <> ThisWorkbook.Name Then
-            INNWB.Close SaveChanges:=False
-        End If
-    End If
-    Set SourceWB = Nothing
+    CloseWorkbookWithoutSave INNWB, INNWasAlreadyOpen
+    CloseWorkbookWithoutSave SourceWB, SourceWasAlreadyOpen
+    Set DictINN = Nothing
+    Set DictCRED1 = Nothing
+    Set DictCRED2 = Nothing
+    Set DictCON1 = Nothing
+    Set DictCON2 = Nothing
     Set INNWB = Nothing
-    Set INNDict = Nothing
-    Application.DisplayAlerts = True
+    Set SourceWB = Nothing
     Application.AskToUpdateLinks = True
+    Application.DisplayAlerts = True
     Application.EnableEvents = True
     Application.ScreenUpdating = True
     On Error GoTo 0
     Exit Sub
 ErrorHandler:
-    Dim errorText As String
-    errorText = "Ошибка:" & vbCrLf & Err.Number & " - " & Err.Description
+    Dim errText As String
+    errText = "Ошибка:" & vbCrLf & Err.Number & " - " & Err.Description
     On Error Resume Next
-    If Not SourceWB Is Nothing Then
-        If SourceWB.Name <> ThisWorkbook.Name Then
-            SourceWB.Close SaveChanges:=False
-        End If
-    End If
-    If Not INNWB Is Nothing Then
-        If INNWB.Name <> ThisWorkbook.Name Then
-            INNWB.Close SaveChanges:=False
-        End If
-    End If
-    Set SourceWB = Nothing
+    CloseWorkbookWithoutSave INNWB, INNWasAlreadyOpen
+    CloseWorkbookWithoutSave SourceWB, SourceWasAlreadyOpen
+    Set DictINN = Nothing
+    Set DictCRED1 = Nothing
+    Set DictCRED2 = Nothing
+    Set DictCON1 = Nothing
+    Set DictCON2 = Nothing
     Set INNWB = Nothing
-    Set INNDict = Nothing
-    Application.DisplayAlerts = True
+    Set SourceWB = Nothing
     Application.AskToUpdateLinks = True
+    Application.DisplayAlerts = True
     Application.EnableEvents = True
     Application.ScreenUpdating = True
     On Error GoTo 0
-    MsgBox errorText, vbCritical, "Ошибка"
+    MsgBox errText, vbCritical, "Ошибка"
 End Sub
-Private Function OpenWorkbookSafe(ByVal filePath As String) As Workbook
+Private Function OpenWorkbookReadOnly(ByVal filePath As String, ByRef wasAlreadyOpen As Boolean) As Workbook
     Dim wb As Workbook
-    Dim wbName As String
-    On Error GoTo TryOpen
-    wbName = Dir(filePath)
-    If Len(wbName) > 0 Then
+    Dim wbFullName As String
+    Dim existingWB As Workbook
+    wasAlreadyOpen = False
+    If Len(Dir(filePath)) = 0 Then
+        Set OpenWorkbookReadOnly = Nothing
+        Exit Function
+    End If
+    wbFullName = LCase$(Replace(filePath, "/", "\"))
+    For Each existingWB In Application.Workbooks
         On Error Resume Next
-        Set wb = Workbooks(wbName)
-        On Error GoTo TryOpen
-        If Not wb Is Nothing Then
-            Set OpenWorkbookSafe = wb
-            Exit Function
+        If LCase$(Replace(existingWB.FullName, "/", "\")) = wbFullName Then
+            Set wb = existingWB
+            wasAlreadyOpen = True
+            Exit For
         End If
-    End If
-TryOpen:
-    Err.Clear
-    On Error GoTo ErrorHandler
-    Set wb = Workbooks.Open(Filename:=filePath, UpdateLinks:=0, ReadOnly:=True, IgnoreReadOnlyRecommended:=True, Notify:=False, AddToMru:=False)
+        On Error GoTo 0
+    Next existingWB
     If Not wb Is Nothing Then
-        If wb.Windows.Count > 0 Then
-            wb.Windows(1).Visible = False
-        End If
+        Set OpenWorkbookReadOnly = wb
+        Exit Function
     End If
-    Set OpenWorkbookSafe = wb
+    On Error GoTo OpenError
+    Set wb = Workbooks.Open(Filename:=filePath, UpdateLinks:=0, ReadOnly:=True, IgnoreReadOnlyRecommended:=True, Notify:=False, AddToMru:=False)
+    If wb Is Nothing Then
+        Set OpenWorkbookReadOnly = Nothing
+        Exit Function
+    End If
+    If wb.Windows.Count > 0 Then
+        wb.Windows(1).Visible = False
+    End If
+    Set OpenWorkbookReadOnly = wb
     Exit Function
-ErrorHandler:
-    Set OpenWorkbookSafe = Nothing
+OpenError:
+    Set OpenWorkbookReadOnly = Nothing
 End Function
-Private Sub LoadINNData()
-    On Error GoTo ErrorHandler
-    If Len(Dir(INN_ID_FILE)) = 0 Then
-        Err.Raise vbObjectError + 1100, , "Файл ИНН_id не найден:" & vbCrLf & INN_ID_FILE
-    End If
-    Set INNWB = OpenWorkbookSafe(INN_ID_FILE)
-    If INNWB Is Nothing Then
-        Err.Raise vbObjectError + 1101, , "Не удалось открыть файл ИНН_id."
-    End If
-    RemoveAllFilters INNWB
-    Exit Sub
-ErrorHandler:
-    Err.Raise Err.Number, , Err.Description
+Private Sub CloseWorkbookWithoutSave(ByVal wb As Workbook, ByVal wasAlreadyOpen As Boolean)
+    On Error Resume Next
+    If wb Is Nothing Then Exit Sub
+    If wasAlreadyOpen Then Exit Sub
+    If wb.Name = ThisWorkbook.Name Then Exit Sub
+    wb.Close SaveChanges:=False
+    On Error GoTo 0
 End Sub
-Private Sub LoadINNDictionary()
+Private Sub ValidateSourceWorkbook(ByVal wb As Workbook)
+    If Not SheetExists(wb, "CLCRED1") Then
+        Err.Raise vbObjectError + 1101, , "В файле отсутствует лист CLCRED1."
+    End If
+    If Not SheetExists(wb, "CLCRED2") Then
+        Err.Raise vbObjectError + 1102, , "В файле отсутствует лист CLCRED2."
+    End If
+    If Not SheetExists(wb, "CLCON") Then
+        Err.Raise vbObjectError + 1103, , "В файле отсутствует лист CLCON."
+    End If
+End Sub
+Private Sub LoadCredDictionary(ByVal ws As Worksheet, ByVal dict As Object)
+    Dim colIssuer As Long
+    Dim colLimit As Long
+    Dim colIndustry As Long
+    Dim lastRow As Long
+    Dim r As Long
+    Dim issuer As String
+    Dim industry As String
+    Dim limitValue As Variant
+    colIssuer = GetHeaderColumn(ws, "Issuer")
+    colLimit = GetHeaderColumn(ws, "Limit")
+    colIndustry = GetIndustryColumn(ws)
+    If colIssuer = 0 Then
+        Err.Raise vbObjectError + 1201, , "На листе " & ws.Name & " не найден столбец Issuer."
+    End If
+    If colLimit = 0 Then
+        Err.Raise vbObjectError + 1202, , "На листе " & ws.Name & " не найден столбец Limit."
+    End If
+    If colIndustry = 0 Then
+        Err.Raise vbObjectError + 1203, , "На листе " & ws.Name & " не найден столбец Отрасль."
+    End If
+    lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
+    For r = 2 To lastRow
+        issuer = Trim$(SafeString(ws.Cells(r, colIssuer).Value))
+        If Len(issuer) > 0 Then
+            industry = Trim$(SafeString(ws.Cells(r, colIndustry).Value))
+            If Len(industry) > 0 Then
+                If Not dict.Exists(issuer) Then
+                    limitValue = ws.Cells(r, colLimit).Value
+                    If IsError(limitValue) Then
+                        limitValue = ""
+                    End If
+                    dict.Add issuer, limitValue
+                End If
+            End If
+        End If
+    Next r
+End Sub
+Private Sub LoadConDictionary(ByVal ws As Worksheet, ByVal dict1 As Object, ByVal dict2 As Object)
+    Dim colCode As Long
+    Dim colPortfolio As Long
+    Dim colLimit As Long
+    Dim lastRow As Long
+    Dim r As Long
+    Dim code As String
+    Dim portfolio As String
+    Dim limitValue As Variant
+    colCode = GetHeaderColumn(ws, "Issuer Code")
+    If colCode = 0 Then colCode = GetHeaderColumn(ws, "Code")
+    colPortfolio = GetHeaderColumn(ws, "Portfolio")
+    colLimit = GetHeaderColumn(ws, "Limit")
+    If colCode = 0 Then
+        Err.Raise vbObjectError + 1301, , "На листе CLCON не найден столбец Issuer Code."
+    End If
+    If colPortfolio = 0 Then
+        Err.Raise vbObjectError + 1302, , "На листе CLCON не найден столбец Portfolio."
+    End If
+    If colLimit = 0 Then
+        Err.Raise vbObjectError + 1303, , "На листе CLCON не найден столбец Limit."
+    End If
+    lastRow = ws.Cells(ws.Rows.Count, colCode).End(xlUp).Row
+    For r = 2 To lastRow
+        code = Trim$(SafeString(ws.Cells(r, colCode).Value))
+        portfolio = UCase$(Trim$(SafeString(ws.Cells(r, colPortfolio).Value)))
+        If Len(code) > 0 Then
+            limitValue = ws.Cells(r, colLimit).Value
+            If IsError(limitValue) Then
+                limitValue = ""
+            End If
+            If IsPortfolio1(portfolio) Then
+                If Not dict1.Exists(code) Then
+                    dict1.Add code, limitValue
+                End If
+            ElseIf IsPortfolio2(portfolio) Then
+                If Not dict2.Exists(code) Then
+                    dict2.Add code, limitValue
+                End If
+            End If
+        End If
+    Next r
+End Sub
+Private Function IsPortfolio1(ByVal portfolio As String) As Boolean
+    Select Case portfolio
+        Case "1", "CLCRED1", "ПОРТФЕЛЬ 1"
+            IsPortfolio1 = True
+        Case Else
+            IsPortfolio1 = False
+    End Select
+End Function
+Private Function IsPortfolio2(ByVal portfolio As String) As Boolean
+    Select Case portfolio
+        Case "2", "CLCRED2", "ПОРТФЕЛЬ 2"
+            IsPortfolio2 = True
+        Case Else
+            IsPortfolio2 = False
+    End Select
+End Function
+Private Sub LoadINNWorkbook()
     Dim ws As Worksheet
     Dim colIssuerId As Long
     Dim colINN As Long
@@ -213,158 +329,71 @@ Private Sub LoadINNDictionary()
     Dim r As Long
     Dim issuerId As String
     Dim inn As String
-    If INNWB Is Nothing Then Exit Sub
+    Set DictINN = CreateObject("Scripting.Dictionary")
+    DictINN.CompareMode = vbTextCompare
+    If Len(Dir(INN_ID_FILE)) = 0 Then
+        Err.Raise vbObjectError + 1400, , "Файл ИНН_id не найден:" & vbCrLf & INN_ID_FILE
+    End If
+    Set INNWB = OpenWorkbookReadOnly(INN_ID_FILE, INNWasAlreadyOpen)
+    If INNWB Is Nothing Then
+        Err.Raise vbObjectError + 1401, , "Не удалось открыть файл ИНН_id."
+    End If
+    RemoveFiltersFromWorkbook INNWB
     Set ws = INNWB.Worksheets(1)
     colIssuerId = GetHeaderColumn(ws, "issuerId")
     colINN = GetHeaderColumn(ws, "ИНН")
     If colIssuerId = 0 Then
-        Err.Raise vbObjectError + 1110, , "В файле ИНН_id не найден столбец issuerId."
+        Err.Raise vbObjectError + 1402, , "В файле ИНН_id не найден столбец issuerId."
     End If
     If colINN = 0 Then
-        Err.Raise vbObjectError + 1111, , "В файле ИНН_id не найден столбец ИНН."
+        Err.Raise vbObjectError + 1403, , "В файле ИНН_id не найден столбец ИНН."
     End If
     lastRow = ws.Cells(ws.Rows.Count, colIssuerId).End(xlUp).Row
     For r = 2 To lastRow
-        issuerId = SafeString(GetCellValue(ws.Cells(r, colIssuerId)))
+        issuerId = Trim$(SafeString(ws.Cells(r, colIssuerId).Value))
         If Len(issuerId) > 0 Then
-            inn = SafeString(GetCellValue(ws.Cells(r, colINN)))
-            If Not INNDict.Exists(issuerId) Then
-                INNDict.Add issuerId, inn
+            inn = SafeString(ws.Cells(r, colINN).Value)
+            If Not DictINN.Exists(issuerId) Then
+                DictINN.Add issuerId, inn
             End If
         End If
     Next r
 End Sub
-Private Function GetINN(ByVal issuerId As String) As String
-    If INNDict Is Nothing Then
-        GetINN = ""
-        Exit Function
-    End If
-    If INNDict.Exists(issuerId) Then
-        GetINN = CStr(INNDict(issuerId))
-    Else
-        GetINN = ""
-    End If
-End Function
-Private Function GetFirstLimitByIssuer(ByVal sheetName As String, ByVal issuer As String) As Variant
+Private Sub RemoveFiltersFromWorkbook(ByVal wb As Workbook)
     Dim ws As Worksheet
-    Dim colIssuer As Long
-    Dim colLimit As Long
-    Dim colIndustry As Long
-    Dim lastRow As Long
-    Dim r As Long
-    Dim currentIssuer As String
-    Dim industry As String
-    On Error GoTo ErrorHandler
-    If Not SheetExists(SourceWB, sheetName) Then Exit Function
-    Set ws = SourceWB.Worksheets(sheetName)
-    colIssuer = GetHeaderColumn(ws, "Issuer")
-    colLimit = GetHeaderColumn(ws, "Limit")
-    colIndustry = GetIndustryColumn(ws)
-    If colIssuer = 0 Then Exit Function
-    If colLimit = 0 Then Exit Function
-    If colIndustry = 0 Then Exit Function
-    lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
-    For r = 2 To lastRow
-        currentIssuer = SafeString(GetCellValue(ws.Cells(r, colIssuer)))
-        If StrComp(Trim$(currentIssuer), Trim$(issuer), vbTextCompare) = 0 Then
-            industry = SafeString(GetCellValue(ws.Cells(r, colIndustry)))
-            If Len(Trim$(industry)) > 0 Then
-                GetFirstLimitByIssuer = GetCellValue(ws.Cells(r, colLimit))
-                Exit Function
-            End If
+    On Error Resume Next
+    For Each ws In wb.Worksheets
+        If ws.FilterMode Then
+            ws.ShowAllData
         End If
-    Next r
-    Exit Function
-ErrorHandler:
-    GetFirstLimitByIssuer = ""
-End Function
-Private Function GetFirstCLCONLimit(ByVal issuerCode As String, ByVal portfolioNumber As Long) As Variant
-    Dim ws As Worksheet
-    Dim colIssuerCode As Long
-    Dim colPortfolio As Long
-    Dim colLimit As Long
-    Dim lastRow As Long
-    Dim r As Long
-    Dim currentCode As String
-    Dim portfolioValue As String
-    On Error GoTo ErrorHandler
-    If Not SheetExists(SourceWB, "CLCON") Then Exit Function
-    Set ws = SourceWB.Worksheets("CLCON")
-    colIssuerCode = GetHeaderColumn(ws, "Issuer Code")
-    If colIssuerCode = 0 Then colIssuerCode = GetHeaderColumn(ws, "Code")
-    colPortfolio = GetHeaderColumn(ws, "Portfolio")
-    colLimit = GetHeaderColumn(ws, "Limit")
-    If colIssuerCode = 0 Then Exit Function
-    If colPortfolio = 0 Then Exit Function
-    If colLimit = 0 Then Exit Function
-    lastRow = ws.Cells(ws.Rows.Count, colIssuerCode).End(xlUp).Row
-    For r = 2 To lastRow
-        currentCode = SafeString(GetCellValue(ws.Cells(r, colIssuerCode)))
-        If StrComp(Trim$(currentCode), Trim$(issuerCode), vbTextCompare) = 0 Then
-            portfolioValue = UCase$(Trim$(SafeString(GetCellValue(ws.Cells(r, colPortfolio)))))
-            If IsPortfolioMatch(portfolioValue, portfolioNumber) Then
-                GetFirstCLCONLimit = GetCellValue(ws.Cells(r, colLimit))
-                Exit Function
-            End If
+        If ws.AutoFilterMode Then
+            ws.AutoFilterMode = False
         End If
-    Next r
-    Exit Function
-ErrorHandler:
-    GetFirstCLCONLimit = ""
-End Function
-Private Function IsPortfolioMatch(ByVal portfolioValue As String, ByVal portfolioNumber As Long) As Boolean
-    IsPortfolioMatch = False
-    If portfolioNumber = 1 Then
-        If portfolioValue = "1" Then
-            IsPortfolioMatch = True
-        ElseIf portfolioValue = "CLCRED1" Then
-            IsPortfolioMatch = True
-        ElseIf portfolioValue = "ПОРТФЕЛЬ 1" Then
-            IsPortfolioMatch = True
-        End If
-    ElseIf portfolioNumber = 2 Then
-        If portfolioValue = "2" Then
-            IsPortfolioMatch = True
-        ElseIf portfolioValue = "CLCRED2" Then
-            IsPortfolioMatch = True
-        ElseIf portfolioValue = "ПОРТФЕЛЬ 2" Then
-            IsPortfolioMatch = True
-        End If
-    End If
-End Function
+    Next ws
+    On Error GoTo 0
+End Sub
 Private Function GetIndustryColumn(ByVal ws As Worksheet) As Long
     GetIndustryColumn = GetHeaderColumn(ws, "Отрасль")
-    If GetIndustryColumn = 0 Then GetIndustryColumn = GetHeaderColumn(ws, "Industry")
+    If GetIndustryColumn = 0 Then
+        GetIndustryColumn = GetHeaderColumn(ws, "Industry")
+    End If
 End Function
 Private Function GetHeaderColumn(ByVal ws As Worksheet, ByVal headerName As String) As Long
     Dim lastCol As Long
     Dim c As Long
-    Dim currentHeader As String
-    Dim wantedHeader As String
+    Dim wanted As String
+    Dim current As String
     If ws Is Nothing Then Exit Function
-    wantedHeader = UCase$(Trim$(headerName))
+    wanted = UCase$(Trim$(headerName))
     lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
     For c = 1 To lastCol
-        currentHeader = UCase$(Trim$(SafeString(GetCellValue(ws.Cells(1, c)))))
-        If currentHeader = wantedHeader Then
+        current = UCase$(Trim$(SafeString(ws.Cells(1, c).Value)))
+        If current = wanted Then
             GetHeaderColumn = c
             Exit Function
         End If
     Next c
     GetHeaderColumn = 0
-End Function
-Private Function GetCellValue(ByVal cell As Range) As Variant
-    If cell Is Nothing Then
-        GetCellValue = ""
-        Exit Function
-    End If
-    If IsError(cell.Value) Then
-        GetCellValue = ""
-    ElseIf IsEmpty(cell.Value) Then
-        GetCellValue = ""
-    Else
-        GetCellValue = cell.Value
-    End If
 End Function
 Private Function SafeString(ByVal value As Variant) As String
     If IsError(value) Then
@@ -386,12 +415,3 @@ Private Function SheetExists(ByVal wb As Workbook, ByVal sheetName As String) As
     On Error GoTo 0
     SheetExists = Not ws Is Nothing
 End Function
-Private Sub RemoveAllFilters(ByVal wb As Workbook)
-    Dim ws As Worksheet
-    On Error Resume Next
-    For Each ws In wb.Worksheets
-        If ws.FilterMode Then ws.ShowAllData
-        If ws.AutoFilterMode Then ws.AutoFilterMode = False
-    Next ws
-    On Error GoTo 0
-End Sub
