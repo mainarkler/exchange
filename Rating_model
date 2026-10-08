@@ -3,6 +3,7 @@ Private Const INITIAL_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers"
 Private Const INN_ID_FILE As String = "C:\Путь\ИНН_id.xlsx"
 Private Const VKR_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers\VKR"
 Private Const RESULT_SHEET As String = "Sheet1"
+Private Const RULES_SHEET As String = "rules"
 Private Const RESULT_START_ROW As Long = 2
 Private Const RESULT_START_COL As Long = 2
 Private SourceWB As Workbook
@@ -105,8 +106,9 @@ Public Sub BuildIssuerTable()
         Err.Raise vbObjectError + 1012, , "На листе CLCRED2 не найден столбец Отрасль."
     End If
     lastRow = wsBase.Cells(wsBase.Rows.Count, colIssuer).End(xlUp).Row
-    wsResult.Range("B2:L" & wsResult.Rows.Count).ClearContents
-    wsResult.Range("B1:L1").ClearContents
+    wsResult.Range("B2:M" & wsResult.Rows.Count).ClearContents
+    wsResult.Range("B2:M" & wsResult.Rows.Count).Interior.Pattern = xlNone
+    wsResult.Range("B1:M1").ClearContents
     wsResult.Cells(1, 2).Value = "Issuer"
     wsResult.Cells(1, 3).Value = "Code"
     wsResult.Cells(1, 4).Value = "Rating"
@@ -179,6 +181,10 @@ Public Sub BuildIssuerTable()
         End If
 NextRow:
     Next r
+    If outputRow > RESULT_START_ROW Then
+        SortResultByNewRating wsResult, outputRow - 1
+        ApplyRulesColoring wsResult, outputRow - 1
+    End If
     wsResult.Range("B1:M1").Font.Bold = True
     wsResult.Range("B:M").EntireColumn.AutoFit
 CleanExit:
@@ -228,6 +234,119 @@ ErrorHandler:
     On Error GoTo 0
     MsgBox errText, vbCritical, "Ошибка"
 End Sub
+Private Sub SortResultByNewRating(ByVal ws As Worksheet, ByVal lastDataRow As Long)
+    Dim sortRange As Range
+    Dim keyRange As Range
+    If lastDataRow < RESULT_START_ROW Then Exit Sub
+    Set sortRange = ws.Range("B1:M" & lastDataRow)
+    Set keyRange = ws.Range("E1:E" & lastDataRow)
+    With ws.Sort
+        .SortFields.Clear
+        .SortFields.Add Key:=keyRange, SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
+        .SetRange sortRange
+        .Header = xlYes
+        .MatchCase = False
+        .Orientation = xlTopToBottom
+        .Apply
+    End With
+End Sub
+Private Sub ApplyRulesColoring(ByVal wsResult As Worksheet, ByVal lastDataRow As Long)
+    Dim wsRules As Worksheet
+    Dim colRuleNewRating As Long
+    Dim colRuleDelRating As Long
+    Dim colRuleGroup As Long
+    Dim lastRuleRow As Long
+    Dim lastResultRow As Long
+    Dim r As Long
+    Dim rr As Long
+    Dim resultNewRating As String
+    Dim resultDelRating As String
+    Dim ruleNewRating As String
+    Dim ruleDelRating As String
+    Dim groupValue As String
+    Dim colorValue As Long
+    If lastDataRow < RESULT_START_ROW Then Exit Sub
+    If Not SheetExists(ThisWorkbook, RULES_SHEET) Then
+        Err.Raise vbObjectError + 1600, , "На рабочем листе не найден лист rules."
+    End If
+    Set wsRules = ThisWorkbook.Worksheets(RULES_SHEET)
+    colRuleNewRating = GetHeaderColumn(wsRules, "New Rating")
+    colRuleDelRating = GetHeaderColumn(wsRules, "Del Rating")
+    colRuleGroup = GetHeaderColumn(wsRules, "Group")
+    If colRuleNewRating = 0 Then
+        Err.Raise vbObjectError + 1601, , "На листе rules не найден столбец New Rating."
+    End If
+    If colRuleDelRating = 0 Then
+        Err.Raise vbObjectError + 1602, , "На листе rules не найден столбец Del Rating."
+    End If
+    If colRuleGroup = 0 Then
+        Err.Raise vbObjectError + 1603, , "На листе rules не найден столбец Group."
+    End If
+    lastRuleRow = wsRules.Cells(wsRules.Rows.Count, colRuleGroup).End(xlUp).Row
+    lastResultRow = lastDataRow
+    wsResult.Range("B" & RESULT_START_ROW & ":M" & lastResultRow).Interior.Pattern = xlNone
+    For r = RESULT_START_ROW To lastResultRow
+        resultNewRating = NormalizeRuleValue(wsResult.Cells(r, 5).Value)
+        resultDelRating = NormalizeRuleValue(wsResult.Cells(r, 6).Value)
+        For rr = 2 To lastRuleRow
+            ruleNewRating = NormalizeRuleValue(wsRules.Cells(rr, colRuleNewRating).Value)
+            ruleDelRating = NormalizeRuleValue(wsRules.Cells(rr, colRuleDelRating).Value)
+            groupValue = NormalizeRuleValue(wsRules.Cells(rr, colRuleGroup).Value)
+            If Len(groupValue) > 0 Then
+                If RuleMatches(resultNewRating, resultDelRating, ruleNewRating, ruleDelRating) Then
+                    colorValue = GetGroupColor(groupValue)
+                    If colorValue <> -1 Then
+                        wsResult.Range("B" & r & ":M" & r).Interior.Color = colorValue
+                    End If
+                    Exit For
+                End If
+            End If
+        Next rr
+    Next r
+End Sub
+Private Function RuleMatches(ByVal resultNewRating As String, ByVal resultDelRating As String, ByVal ruleNewRating As String, ByVal ruleDelRating As String) As Boolean
+    RuleMatches = False
+    If Len(ruleNewRating) > 0 And Len(ruleDelRating) = 0 Then
+        If StrComp(resultNewRating, ruleNewRating, vbTextCompare) = 0 Then
+            RuleMatches = True
+        End If
+        Exit Function
+    End If
+    If Len(ruleNewRating) = 0 And Len(ruleDelRating) > 0 Then
+        If StrComp(resultDelRating, ruleDelRating, vbTextCompare) = 0 Then
+            RuleMatches = True
+        End If
+        Exit Function
+    End If
+    If Len(ruleNewRating) > 0 And Len(ruleDelRating) > 0 Then
+        If StrComp(resultNewRating, ruleNewRating, vbTextCompare) = 0 And StrComp(resultDelRating, ruleDelRating, vbTextCompare) = 0 Then
+            RuleMatches = True
+        End If
+        Exit Function
+    End If
+End Function
+Private Function GetGroupColor(ByVal groupValue As String) As Long
+    Select Case Trim$(groupValue)
+        Case "1"
+            GetGroupColor = RGB(255, 0, 0)
+        Case "2"
+            GetGroupColor = RGB(255, 192, 0)
+        Case "3"
+            GetGroupColor = RGB(208, 206, 206)
+        Case "4"
+            GetGroupColor = RGB(146, 208, 80)
+        Case "5"
+            GetGroupColor = RGB(0, 176, 80)
+        Case Else
+            GetGroupColor = -1
+    End Select
+End Function
+Private Function NormalizeRuleValue(ByVal value As Variant) As String
+    Dim s As String
+    s = SafeString(value)
+    s = Replace(s, Chr(160), " ")
+    NormalizeRuleValue = Trim$(s)
+End Function
 Private Function OpenWorkbookReadOnly(ByVal filePath As String, ByRef wasAlreadyOpen As Boolean) As Workbook
     Dim wb As Workbook
     Dim existingWB As Workbook
