@@ -1,7 +1,7 @@
 Option Explicit
 Private Const INITIAL_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers"
-Private Const INN_ID_FILE As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\ИНН_id.xlsx"
-Private Const VKR_FOLDER As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\Файлы рейтинов"
+Private Const INN_ID_FILE As String = "C:\Путь\ИНН_id.xlsx"
+Private Const VKR_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers\VKR"
 Private Const RESULT_SHEET As String = "Sheet1"
 Private Const RULES_SHEET As String = "rules"
 Private Const RESULT_START_ROW As Long = 2
@@ -106,9 +106,9 @@ Public Sub BuildIssuerTable()
         Err.Raise vbObjectError + 1012, , "На листе CLCRED2 не найден столбец Отрасль."
     End If
     lastRow = wsBase.Cells(wsBase.Rows.Count, colIssuer).End(xlUp).Row
-    wsResult.Range("B2:M" & wsResult.Rows.Count).ClearContents
+    wsResult.Range("B2:N" & wsResult.Rows.Count).ClearContents
     wsResult.Range("B2:M" & wsResult.Rows.Count).Interior.Pattern = xlNone
-    wsResult.Range("B1:M1").ClearContents
+    wsResult.Range("B1:N1").ClearContents
     wsResult.Cells(1, 2).Value = "Issuer"
     wsResult.Cells(1, 3).Value = "Code"
     wsResult.Cells(1, 4).Value = "Rating"
@@ -182,10 +182,16 @@ Public Sub BuildIssuerTable()
 NextRow:
     Next r
     If outputRow > RESULT_START_ROW Then
-        SortResultByNewRating wsResult, outputRow - 1
-        ApplyRulesColoring wsResult, outputRow - 1
+        ApplyRulesColoringAndGroup wsResult, outputRow - 1
+        SortResultByGroup wsResult, outputRow - 1
     End If
     wsResult.Range("B1:M1").Font.Bold = True
+    wsResult.Range("G2:G" & wsResult.Rows.Count).NumberFormat = "#,##0"
+    wsResult.Range("I2:I" & wsResult.Rows.Count).NumberFormat = "#,##0"
+    wsResult.Range("H2:H" & wsResult.Rows.Count).NumberFormat = "0%"
+    wsResult.Range("J2:J" & wsResult.Rows.Count).NumberFormat = "0%"
+    wsResult.Range("K2:K" & wsResult.Rows.Count).NumberFormat = "0%"
+    wsResult.Range("L2:L" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("B:M").EntireColumn.AutoFit
 CleanExit:
     On Error Resume Next
@@ -234,29 +240,12 @@ ErrorHandler:
     On Error GoTo 0
     MsgBox errText, vbCritical, "Ошибка"
 End Sub
-Private Sub SortResultByNewRating(ByVal ws As Worksheet, ByVal lastDataRow As Long)
-    Dim sortRange As Range
-    Dim keyRange As Range
-    If lastDataRow < RESULT_START_ROW Then Exit Sub
-    Set sortRange = ws.Range("B1:M" & lastDataRow)
-    Set keyRange = ws.Range("E1:E" & lastDataRow)
-    With ws.Sort
-        .SortFields.Clear
-        .SortFields.Add Key:=keyRange, SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-        .SetRange sortRange
-        .Header = xlYes
-        .MatchCase = False
-        .Orientation = xlTopToBottom
-        .Apply
-    End With
-End Sub
-Private Sub ApplyRulesColoring(ByVal wsResult As Worksheet, ByVal lastDataRow As Long)
+Private Sub ApplyRulesColoringAndGroup(ByVal wsResult As Worksheet, ByVal lastDataRow As Long)
     Dim wsRules As Worksheet
     Dim colRuleNewRating As Long
     Dim colRuleDelRating As Long
     Dim colRuleGroup As Long
     Dim lastRuleRow As Long
-    Dim lastResultRow As Long
     Dim r As Long
     Dim rr As Long
     Dim resultNewRating As String
@@ -265,6 +254,7 @@ Private Sub ApplyRulesColoring(ByVal wsResult As Worksheet, ByVal lastDataRow As
     Dim ruleDelRating As String
     Dim groupValue As String
     Dim colorValue As Long
+    Dim groupNumber As Long
     If lastDataRow < RESULT_START_ROW Then Exit Sub
     If Not SheetExists(ThisWorkbook, RULES_SHEET) Then
         Err.Raise vbObjectError + 1600, , "На рабочем листе не найден лист rules."
@@ -283,26 +273,51 @@ Private Sub ApplyRulesColoring(ByVal wsResult As Worksheet, ByVal lastDataRow As
         Err.Raise vbObjectError + 1603, , "На листе rules не найден столбец Group."
     End If
     lastRuleRow = wsRules.Cells(wsRules.Rows.Count, colRuleGroup).End(xlUp).Row
-    lastResultRow = lastDataRow
-    wsResult.Range("B" & RESULT_START_ROW & ":M" & lastResultRow).Interior.Pattern = xlNone
-    For r = RESULT_START_ROW To lastResultRow
+    wsResult.Range("B" & RESULT_START_ROW & ":M" & lastDataRow).Interior.Pattern = xlNone
+    wsResult.Range("N1:N" & lastDataRow).ClearContents
+    wsResult.Cells(1, 14).Value = "SortGroup"
+    For r = RESULT_START_ROW To lastDataRow
         resultNewRating = NormalizeRuleValue(wsResult.Cells(r, 5).Value)
         resultDelRating = NormalizeRuleValue(wsResult.Cells(r, 6).Value)
+        groupNumber = 999
         For rr = 2 To lastRuleRow
             ruleNewRating = NormalizeRuleValue(wsRules.Cells(rr, colRuleNewRating).Value)
             ruleDelRating = NormalizeRuleValue(wsRules.Cells(rr, colRuleDelRating).Value)
             groupValue = NormalizeRuleValue(wsRules.Cells(rr, colRuleGroup).Value)
             If Len(groupValue) > 0 Then
                 If RuleMatches(resultNewRating, resultDelRating, ruleNewRating, ruleDelRating) Then
-                    colorValue = GetGroupColor(groupValue)
-                    If colorValue <> -1 Then
-                        wsResult.Range("B" & r & ":M" & r).Interior.Color = colorValue
+                    If IsNumeric(groupValue) Then
+                        If CLng(groupValue) >= 1 And CLng(groupValue) <= 5 Then
+                            groupNumber = CLng(groupValue)
+                            colorValue = GetGroupColor(groupValue)
+                            If colorValue <> -1 Then
+                                wsResult.Range("B" & r & ":M" & r).Interior.Color = colorValue
+                            End If
+                        End If
                     End If
                     Exit For
                 End If
             End If
         Next rr
+        wsResult.Cells(r, 14).Value = groupNumber
     Next r
+End Sub
+Private Sub SortResultByGroup(ByVal ws As Worksheet, ByVal lastDataRow As Long)
+    Dim sortRange As Range
+    Dim keyRange As Range
+    If lastDataRow < RESULT_START_ROW Then Exit Sub
+    Set sortRange = ws.Range("B1:N" & lastDataRow)
+    Set keyRange = ws.Range("N1:N" & lastDataRow)
+    With ws.Sort
+        .SortFields.Clear
+        .SortFields.Add Key:=keyRange, SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
+        .SetRange sortRange
+        .Header = xlYes
+        .MatchCase = False
+        .Orientation = xlTopToBottom
+        .Apply
+    End With
+    ws.Range("N1:N" & lastDataRow).ClearContents
 End Sub
 Private Function RuleMatches(ByVal resultNewRating As String, ByVal resultDelRating As String, ByVal ruleNewRating As String, ByVal ruleDelRating As String) As Boolean
     RuleMatches = False
