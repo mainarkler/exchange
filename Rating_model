@@ -1,7 +1,7 @@
 Option Explicit
 Private Const INITIAL_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers"
-Private Const INN_ID_FILE As String = "C:\Путь\ИНН_id.xlsx"
-Private Const VKR_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers\VKR"
+Private Const INN_ID_FILE As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\ИНН_id.xlsx"
+Private Const VKR_FOLDER As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\Файлы рейтинов"
 Private Const RESULT_SHEET As String = "Sheet1"
 Private Const RULES_SHEET As String = "rules"
 Private Const RESULT_START_ROW As Long = 2
