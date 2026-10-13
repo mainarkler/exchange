@@ -1,3 +1,4 @@
+
 Option Explicit
 Private Const INITIAL_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers"
 Private Const INN_ID_FILE As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\ИНН_id.xlsx"
@@ -59,9 +60,7 @@ Public Sub BuildIssuerTable()
         filePath = .SelectedItems(1)
     End With
     Set SourceWB = OpenWorkbookReadOnly(filePath, SourceWasAlreadyOpen)
-    If SourceWB Is Nothing Then
-        Err.Raise vbObjectError + 1000, , "Не удалось открыть основной файл."
-    End If
+    If SourceWB Is Nothing Then Err.Raise vbObjectError + 1000, , "Не удалось открыть основной файл."
     RemoveFiltersFromWorkbook SourceWB
     ValidateSourceWorkbook SourceWB
     Set DictCRED1 = CreateObject("Scripting.Dictionary")
@@ -96,15 +95,10 @@ Public Sub BuildIssuerTable()
     colCode = GetHeaderColumn(wsBase, "Code")
     colRating = GetHeaderColumn(wsBase, "Rating")
     colIndustry = GetIndustryColumn(wsBase)
-    If colIssuer = 0 Then
-        Err.Raise vbObjectError + 1010, , "На листе CLCRED2 не найден столбец Issuer."
-    End If
-    If colCode = 0 Then
-        Err.Raise vbObjectError + 1011, , "На листе CLCRED2 не найден столбец Code."
-    End If
-    If colIndustry = 0 Then
-        Err.Raise vbObjectError + 1012, , "На листе CLCRED2 не найден столбец Отрасль."
-    End If
+    If colIssuer = 0 Then Err.Raise vbObjectError + 1010, , "На листе CLCRED2 не найден столбец Issuer."
+    If colCode = 0 Then Err.Raise vbObjectError + 1011, , "На листе CLCRED2 не найден столбец Code."
+    If colIndustry = 0 Then Err.Raise vbObjectError + 1012, , "На листе CLCRED2 не найден столбец Отрасль."
+    If Not SheetExists(ThisWorkbook, "limit_model") Then Err.Raise vbObjectError + 1013, , "В книге с макросом не найден лист limit_model."
     lastRow = wsBase.Cells(wsBase.Rows.Count, colIssuer).End(xlUp).Row
     wsResult.Range("B2:N" & wsResult.Rows.Count).ClearContents
     wsResult.Range("B2:M" & wsResult.Rows.Count).Interior.Pattern = xlNone
@@ -136,14 +130,10 @@ Public Sub BuildIssuerTable()
             If DictINN.Exists(code) Then
                 inn = Trim$(SafeString(DictINN(code)))
                 If Len(inn) > 0 Then
-                    If DictVKR.Exists(inn) Then
-                        newRating = SafeString(DictVKR(inn))
-                    End If
+                    If DictVKR.Exists(inn) Then newRating = SafeString(DictVKR(inn))
                 End If
             End If
-            If Len(Trim$(newRating)) = 0 Then
-                GoTo NextRow
-            End If
+            If Len(Trim$(newRating)) = 0 Then GoTo NextRow
             delRating = CalculateDelRating(rating, newRating)
             wsResult.Cells(outputRow, 2).Value = issuer
             wsResult.Cells(outputRow, 3).Value = code
@@ -151,31 +141,13 @@ Public Sub BuildIssuerTable()
             wsResult.Cells(outputRow, 5).Value = newRating
             wsResult.Cells(outputRow, 6).Value = delRating
             key = Trim$(issuer)
-            If DictCRED1.Exists(key) Then
-                value = DictCRED1(key)
-                wsResult.Cells(outputRow, 7).Value = value
-            End If
-            If DictUsed1.Exists(key) Then
-                value = DictUsed1(key)
-                wsResult.Cells(outputRow, 8).Value = value
-            End If
-            If DictCRED2.Exists(key) Then
-                value = DictCRED2(key)
-                wsResult.Cells(outputRow, 9).Value = value
-            End If
-            If DictUsed2.Exists(key) Then
-                value = DictUsed2(key)
-                wsResult.Cells(outputRow, 10).Value = value
-            End If
+            If DictCRED1.Exists(key) Then wsResult.Cells(outputRow, 7).Value = DictCRED1(key)
+            If DictUsed1.Exists(key) Then wsResult.Cells(outputRow, 8).Value = DictUsed1(key)
+            If DictCRED2.Exists(key) Then wsResult.Cells(outputRow, 9).Value = DictCRED2(key)
+            If DictUsed2.Exists(key) Then wsResult.Cells(outputRow, 10).Value = DictUsed2(key)
             key = Trim$(code)
-            If DictCON1.Exists(key) Then
-                value = DictCON1(key)
-                wsResult.Cells(outputRow, 11).Value = value
-            End If
-            If DictCON2.Exists(key) Then
-                value = DictCON2(key)
-                wsResult.Cells(outputRow, 12).Value = value
-            End If
+            If DictCON1.Exists(key) Then wsResult.Cells(outputRow, 11).Value = DictCON1(key)
+            If DictCON2.Exists(key) Then wsResult.Cells(outputRow, 12).Value = DictCON2(key)
             wsResult.Cells(outputRow, 13).Value = industry
             outputRow = outputRow + 1
         End If
@@ -184,15 +156,19 @@ NextRow:
     If outputRow > RESULT_START_ROW Then
         ApplyRulesColoringAndGroup wsResult, outputRow - 1
         SortResultByGroup wsResult, outputRow - 1
+        CalculateReculcUsed2 wsResult, outputRow - 1
+    Else
+        wsResult.Cells(1, 14).Value = "Reculc Used2"
     End If
-    wsResult.Range("B1:M1").Font.Bold = True
+    wsResult.Range("B1:N1").Font.Bold = True
     wsResult.Range("G2:G" & wsResult.Rows.Count).NumberFormat = "#,##0"
     wsResult.Range("I2:I" & wsResult.Rows.Count).NumberFormat = "#,##0"
     wsResult.Range("H2:H" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("J2:J" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("K2:K" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("L2:L" & wsResult.Rows.Count).NumberFormat = "0%"
-    wsResult.Range("B:M").EntireColumn.AutoFit
+    wsResult.Range("N2:N" & wsResult.Rows.Count).NumberFormat = "0%"
+    wsResult.Range("B:N").EntireColumn.AutoFit
 CleanExit:
     On Error Resume Next
     CloseWorkbookWithoutSave VKRWB, VKRWasAlreadyOpen
@@ -256,22 +232,14 @@ Private Sub ApplyRulesColoringAndGroup(ByVal wsResult As Worksheet, ByVal lastDa
     Dim colorValue As Long
     Dim groupNumber As Long
     If lastDataRow < RESULT_START_ROW Then Exit Sub
-    If Not SheetExists(ThisWorkbook, RULES_SHEET) Then
-        Err.Raise vbObjectError + 1600, , "На рабочем листе не найден лист rules."
-    End If
+    If Not SheetExists(ThisWorkbook, RULES_SHEET) Then Err.Raise vbObjectError + 1600, , "На рабочем листе не найден лист rules."
     Set wsRules = ThisWorkbook.Worksheets(RULES_SHEET)
     colRuleNewRating = GetHeaderColumn(wsRules, "New Rating")
     colRuleDelRating = GetHeaderColumn(wsRules, "Del Rating")
     colRuleGroup = GetHeaderColumn(wsRules, "Group")
-    If colRuleNewRating = 0 Then
-        Err.Raise vbObjectError + 1601, , "На листе rules не найден столбец New Rating."
-    End If
-    If colRuleDelRating = 0 Then
-        Err.Raise vbObjectError + 1602, , "На листе rules не найден столбец Del Rating."
-    End If
-    If colRuleGroup = 0 Then
-        Err.Raise vbObjectError + 1603, , "На листе rules не найден столбец Group."
-    End If
+    If colRuleNewRating = 0 Then Err.Raise vbObjectError + 1601, , "На листе rules не найден столбец New Rating."
+    If colRuleDelRating = 0 Then Err.Raise vbObjectError + 1602, , "На листе rules не найден столбец Del Rating."
+    If colRuleGroup = 0 Then Err.Raise vbObjectError + 1603, , "На листе rules не найден столбец Group."
     lastRuleRow = wsRules.Cells(wsRules.Rows.Count, colRuleGroup).End(xlUp).Row
     wsResult.Range("B" & RESULT_START_ROW & ":M" & lastDataRow).Interior.Pattern = xlNone
     wsResult.Range("N1:N" & lastDataRow).ClearContents
@@ -290,9 +258,7 @@ Private Sub ApplyRulesColoringAndGroup(ByVal wsResult As Worksheet, ByVal lastDa
                         If CLng(groupValue) >= 1 And CLng(groupValue) <= 5 Then
                             groupNumber = CLng(groupValue)
                             colorValue = GetGroupColor(groupValue)
-                            If colorValue <> -1 Then
-                                wsResult.Range("B" & r & ":M" & r).Interior.Color = colorValue
-                            End If
+                            If colorValue <> -1 Then wsResult.Range("B" & r & ":M" & r).Interior.Color = colorValue
                         End If
                     End If
                     Exit For
@@ -319,41 +285,112 @@ Private Sub SortResultByGroup(ByVal ws As Worksheet, ByVal lastDataRow As Long)
     End With
     ws.Range("N1:N" & lastDataRow).ClearContents
 End Sub
+Private Sub CalculateReculcUsed2(ByVal wsResult As Worksheet, ByVal lastDataRow As Long)
+    Dim wsModel As Worksheet
+    Dim r As Long
+    Dim industry As String
+    Dim rating As Variant
+    Dim newRating As Variant
+    Dim delRating As Variant
+    Dim used2 As Variant
+    Dim percentValue As Variant
+    Dim ratingRange As Range
+    Dim newRatingRange As Range
+    Dim matrixRange As Range
+    Dim foundRow As Variant
+    Dim foundCol As Variant
+    Dim percent As Double
+    Set wsModel = ThisWorkbook.Worksheets("limit_model")
+    wsResult.Cells(1, 14).Value = "Reculc Used2"
+    For r = RESULT_START_ROW To lastDataRow
+        wsResult.Cells(r, 14).ClearContents
+        delRating = wsResult.Cells(r, 6).Value
+        If Not IsError(delRating) Then
+            If IsNumeric(delRating) Then
+                If CDbl(delRating) < 0 Then
+                    rating = wsResult.Cells(r, 4).Value
+                    newRating = wsResult.Cells(r, 5).Value
+                    used2 = wsResult.Cells(r, 10).Value
+                    industry = NormalizeRuleValue(wsResult.Cells(r, 13).Value)
+                    Select Case industry
+                        Case "Облигации Субъектов РФ"
+                            Set ratingRange = wsModel.Range("AG3:AG20")
+                            Set newRatingRange = wsModel.Range("AH2:AO2")
+                            Set matrixRange = wsModel.Range("AH3:AO20")
+                        Case "Финансовые институты"
+                            Set ratingRange = wsModel.Range("AG24:AG41")
+                            Set newRatingRange = wsModel.Range("AH23:AO23")
+                            Set matrixRange = wsModel.Range("AH24:AO41")
+                        Case Else
+                            Set ratingRange = wsModel.Range("AG45:AG62")
+                            Set newRatingRange = wsModel.Range("AH44:AO44")
+                            Set matrixRange = wsModel.Range("AH45:AO62")
+                    End Select
+                    If Not IsError(used2) And IsNumeric(used2) Then
+                        foundRow = FindMatrixPosition(ratingRange, rating)
+                        foundCol = FindMatrixPosition(newRatingRange, newRating)
+                        If Not IsError(foundRow) And Not IsError(foundCol) Then
+                            percentValue = matrixRange.Cells(CLng(foundRow), CLng(foundCol)).Value
+                            If Not IsError(percentValue) Then
+                                If IsNumeric(percentValue) Then
+                                    percent = CDbl(percentValue)
+                                    If percent > 1 And percent <= 100 Then percent = percent / 100
+                                    If percent > 0 And percent <= 1 Then
+                                        wsResult.Cells(r, 14).Value = CDbl(used2) / percent
+                                    End If
+                                End If
+                            End If
+                        End If
+                    End If
+                    Set ratingRange = Nothing
+                    Set newRatingRange = Nothing
+                    Set matrixRange = Nothing
+                End If
+            End If
+        End If
+    Next r
+    wsResult.Range("N2:N" & lastDataRow).NumberFormat = "0%"
+End Sub
+Private Function FindMatrixPosition(ByVal searchRange As Range, ByVal searchValue As Variant) As Variant
+    Dim cell As Range
+    FindMatrixPosition = CVErr(xlErrNA)
+    If IsError(searchValue) Or IsEmpty(searchValue) Then Exit Function
+    For Each cell In searchRange.Cells
+        If Not IsError(cell.Value) Then
+            If StrComp(NormalizeRuleValue(cell.Value), NormalizeRuleValue(searchValue), vbTextCompare) = 0 Then
+                If searchRange.Rows.Count = 1 Then
+                    FindMatrixPosition = cell.Column - searchRange.Column + 1
+                Else
+                    FindMatrixPosition = cell.Row - searchRange.Row + 1
+                End If
+                Exit Function
+            End If
+        End If
+    Next cell
+End Function
 Private Function RuleMatches(ByVal resultNewRating As String, ByVal resultDelRating As String, ByVal ruleNewRating As String, ByVal ruleDelRating As String) As Boolean
     RuleMatches = False
     If Len(ruleNewRating) > 0 And Len(ruleDelRating) = 0 Then
-        If StrComp(resultNewRating, ruleNewRating, vbTextCompare) = 0 Then
-            RuleMatches = True
-        End If
+        If StrComp(resultNewRating, ruleNewRating, vbTextCompare) = 0 Then RuleMatches = True
         Exit Function
     End If
     If Len(ruleNewRating) = 0 And Len(ruleDelRating) > 0 Then
-        If StrComp(resultDelRating, ruleDelRating, vbTextCompare) = 0 Then
-            RuleMatches = True
-        End If
+        If StrComp(resultDelRating, ruleDelRating, vbTextCompare) = 0 Then RuleMatches = True
         Exit Function
     End If
     If Len(ruleNewRating) > 0 And Len(ruleDelRating) > 0 Then
-        If StrComp(resultNewRating, ruleNewRating, vbTextCompare) = 0 And StrComp(resultDelRating, ruleDelRating, vbTextCompare) = 0 Then
-            RuleMatches = True
-        End If
+        If StrComp(resultNewRating, ruleNewRating, vbTextCompare) = 0 And StrComp(resultDelRating, ruleDelRating, vbTextCompare) = 0 Then RuleMatches = True
         Exit Function
     End If
 End Function
 Private Function GetGroupColor(ByVal groupValue As String) As Long
     Select Case Trim$(groupValue)
-        Case "1"
-            GetGroupColor = RGB(255, 0, 0)
-        Case "2"
-            GetGroupColor = RGB(255, 192, 0)
-        Case "3"
-            GetGroupColor = RGB(208, 206, 206)
-        Case "4"
-            GetGroupColor = RGB(146, 208, 80)
-        Case "5"
-            GetGroupColor = RGB(0, 176, 80)
-        Case Else
-            GetGroupColor = -1
+        Case "1": GetGroupColor = RGB(255, 0, 0)
+        Case "2": GetGroupColor = RGB(255, 192, 0)
+        Case "3": GetGroupColor = RGB(208, 206, 206)
+        Case "4": GetGroupColor = RGB(146, 208, 80)
+        Case "5": GetGroupColor = RGB(0, 176, 80)
+        Case Else: GetGroupColor = -1
     End Select
 End Function
 Private Function NormalizeRuleValue(ByVal value As Variant) As String
@@ -391,9 +428,7 @@ Private Function OpenWorkbookReadOnly(ByVal filePath As String, ByRef wasAlready
         Set OpenWorkbookReadOnly = Nothing
         Exit Function
     End If
-    If wb.Windows.Count > 0 Then
-        wb.Windows(1).Visible = False
-    End If
+    If wb.Windows.Count > 0 Then wb.Windows(1).Visible = False
     Set OpenWorkbookReadOnly = wb
     Exit Function
 OpenError:
@@ -408,15 +443,9 @@ Private Sub CloseWorkbookWithoutSave(ByVal wb As Workbook, ByVal wasAlreadyOpen 
     On Error GoTo 0
 End Sub
 Private Sub ValidateSourceWorkbook(ByVal wb As Workbook)
-    If Not SheetExists(wb, "CLCRED1") Then
-        Err.Raise vbObjectError + 1101, , "В файле отсутствует лист CLCRED1."
-    End If
-    If Not SheetExists(wb, "CLCRED2") Then
-        Err.Raise vbObjectError + 1102, , "В файле отсутствует лист CLCRED2."
-    End If
-    If Not SheetExists(wb, "CLCON") Then
-        Err.Raise vbObjectError + 1103, , "В файле отсутствует лист CLCON."
-    End If
+    If Not SheetExists(wb, "CLCRED1") Then Err.Raise vbObjectError + 1101, , "В файле отсутствует лист CLCRED1."
+    If Not SheetExists(wb, "CLCRED2") Then Err.Raise vbObjectError + 1102, , "В файле отсутствует лист CLCRED2."
+    If Not SheetExists(wb, "CLCON") Then Err.Raise vbObjectError + 1103, , "В файле отсутствует лист CLCON."
 End Sub
 Private Sub LoadCredDictionary(ByVal ws As Worksheet, ByVal dictLimit As Object, ByVal dictUsed As Object)
     Dim colIssuer As Long
@@ -433,18 +462,10 @@ Private Sub LoadCredDictionary(ByVal ws As Worksheet, ByVal dictLimit As Object,
     colLimit = GetHeaderColumn(ws, "Limit")
     colUsed = GetHeaderColumn(ws, "Used(%)")
     colIndustry = GetIndustryColumn(ws)
-    If colIssuer = 0 Then
-        Err.Raise vbObjectError + 1201, , "На листе " & ws.Name & " не найден столбец Issuer."
-    End If
-    If colLimit = 0 Then
-        Err.Raise vbObjectError + 1202, , "На листе " & ws.Name & " не найден столбец Limit."
-    End If
-    If colUsed = 0 Then
-        Err.Raise vbObjectError + 1203, , "На листе " & ws.Name & " не найден столбец Used(%)."
-    End If
-    If colIndustry = 0 Then
-        Err.Raise vbObjectError + 1204, , "На листе " & ws.Name & " не найден столбец Отрасль."
-    End If
+    If colIssuer = 0 Then Err.Raise vbObjectError + 1201, , "На листе " & ws.Name & " не найден столбец Issuer."
+    If colLimit = 0 Then Err.Raise vbObjectError + 1202, , "На листе " & ws.Name & " не найден столбец Limit."
+    If colUsed = 0 Then Err.Raise vbObjectError + 1203, , "На листе " & ws.Name & " не найден столбец Used(%)."
+    If colIndustry = 0 Then Err.Raise vbObjectError + 1204, , "На листе " & ws.Name & " не найден столбец Отрасль."
     lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
     For r = 2 To lastRow
         issuer = Trim$(SafeString(ws.Cells(r, colIssuer).Value))
@@ -453,16 +474,12 @@ Private Sub LoadCredDictionary(ByVal ws As Worksheet, ByVal dictLimit As Object,
             If Len(industry) > 0 Then
                 If Not dictLimit.Exists(issuer) Then
                     limitValue = ws.Cells(r, colLimit).Value
-                    If IsError(limitValue) Then
-                        limitValue = ""
-                    End If
+                    If IsError(limitValue) Then limitValue = ""
                     dictLimit.Add issuer, limitValue
                 End If
                 If Not dictUsed.Exists(issuer) Then
                     usedValue = ws.Cells(r, colUsed).Value
-                    If IsError(usedValue) Then
-                        usedValue = ""
-                    End If
+                    If IsError(usedValue) Then usedValue = ""
                     dictUsed.Add issuer, usedValue
                 End If
             End If
@@ -482,50 +499,34 @@ Private Sub LoadConDictionary(ByVal ws As Worksheet, ByVal dict1 As Object, ByVa
     If colCode = 0 Then colCode = GetHeaderColumn(ws, "Code")
     colPortfolio = GetHeaderColumn(ws, "Portfolio")
     colLimit = GetHeaderColumn(ws, "Limit")
-    If colCode = 0 Then
-        Err.Raise vbObjectError + 1301, , "На листе CLCON не найден столбец Issuer Code."
-    End If
-    If colPortfolio = 0 Then
-        Err.Raise vbObjectError + 1302, , "На листе CLCON не найден столбец Portfolio."
-    End If
-    If colLimit = 0 Then
-        Err.Raise vbObjectError + 1303, , "На листе CLCON не найден столбец Limit."
-    End If
+    If colCode = 0 Then Err.Raise vbObjectError + 1301, , "На листе CLCON не найден столбец Issuer Code."
+    If colPortfolio = 0 Then Err.Raise vbObjectError + 1302, , "На листе CLCON не найден столбец Portfolio."
+    If colLimit = 0 Then Err.Raise vbObjectError + 1303, , "На листе CLCON не найден столбец Limit."
     lastRow = ws.Cells(ws.Rows.Count, colCode).End(xlUp).Row
     For r = 2 To lastRow
         code = Trim$(SafeString(ws.Cells(r, colCode).Value))
         portfolio = UCase$(Trim$(SafeString(ws.Cells(r, colPortfolio).Value)))
         If Len(code) > 0 Then
             limitValue = ws.Cells(r, colLimit).Value
-            If IsError(limitValue) Then
-                limitValue = ""
-            End If
+            If IsError(limitValue) Then limitValue = ""
             If IsPortfolio1(portfolio) Then
-                If Not dict1.Exists(code) Then
-                    dict1.Add code, limitValue
-                End If
+                If Not dict1.Exists(code) Then dict1.Add code, limitValue
             ElseIf IsPortfolio2(portfolio) Then
-                If Not dict2.Exists(code) Then
-                    dict2.Add code, limitValue
-                End If
+                If Not dict2.Exists(code) Then dict2.Add code, limitValue
             End If
         End If
     Next r
 End Sub
 Private Function IsPortfolio1(ByVal portfolio As String) As Boolean
     Select Case portfolio
-        Case "1", "CLCRED1", "ПОРТФЕЛЬ 1"
-            IsPortfolio1 = True
-        Case Else
-            IsPortfolio1 = False
+        Case "1", "CLCRED1", "ПОРТФЕЛЬ 1": IsPortfolio1 = True
+        Case Else: IsPortfolio1 = False
     End Select
 End Function
 Private Function IsPortfolio2(ByVal portfolio As String) As Boolean
     Select Case portfolio
-        Case "2", "CLCRED2", "ПОРТФЕЛЬ 2"
-            IsPortfolio2 = True
-        Case Else
-            IsPortfolio2 = False
+        Case "2", "CLCRED2", "ПОРТФЕЛЬ 2": IsPortfolio2 = True
+        Case Else: IsPortfolio2 = False
     End Select
 End Function
 Private Sub LoadINNWorkbook()
@@ -538,31 +539,21 @@ Private Sub LoadINNWorkbook()
     Dim inn As String
     Set DictINN = CreateObject("Scripting.Dictionary")
     DictINN.CompareMode = vbTextCompare
-    If Len(Dir(INN_ID_FILE)) = 0 Then
-        Err.Raise vbObjectError + 1400, , "Файл ИНН_id не найден:" & vbCrLf & INN_ID_FILE
-    End If
+    If Len(Dir(INN_ID_FILE)) = 0 Then Err.Raise vbObjectError + 1400, , "Файл ИНН_id не найден:" & vbCrLf & INN_ID_FILE
     Set INNWB = OpenWorkbookReadOnly(INN_ID_FILE, INNWasAlreadyOpen)
-    If INNWB Is Nothing Then
-        Err.Raise vbObjectError + 1401, , "Не удалось открыть файл ИНН_id."
-    End If
+    If INNWB Is Nothing Then Err.Raise vbObjectError + 1401, , "Не удалось открыть файл ИНН_id."
     RemoveFiltersFromWorkbook INNWB
     Set ws = INNWB.Worksheets(1)
     colIssuerId = GetHeaderColumn(ws, "issuerId")
     colINN = GetHeaderColumn(ws, "ИНН")
-    If colIssuerId = 0 Then
-        Err.Raise vbObjectError + 1402, , "В файле ИНН_id не найден столбец issuerId."
-    End If
-    If colINN = 0 Then
-        Err.Raise vbObjectError + 1403, , "В файле ИНН_id не найден столбец ИНН."
-    End If
+    If colIssuerId = 0 Then Err.Raise vbObjectError + 1402, , "В файле ИНН_id не найден столбец issuerId."
+    If colINN = 0 Then Err.Raise vbObjectError + 1403, , "В файле ИНН_id не найден столбец ИНН."
     lastRow = ws.Cells(ws.Rows.Count, colIssuerId).End(xlUp).Row
     For r = 2 To lastRow
         issuerId = Trim$(SafeString(ws.Cells(r, colIssuerId).Value))
         If Len(issuerId) > 0 Then
             inn = NormalizeINN(ws.Cells(r, colINN).Value)
-            If Not DictINN.Exists(issuerId) Then
-                DictINN.Add issuerId, inn
-            End If
+            If Not DictINN.Exists(issuerId) Then DictINN.Add issuerId, inn
         End If
     Next r
 End Sub
@@ -577,27 +568,19 @@ Private Sub LoadVKRWorkbook(ByVal filePath As String)
     Set DictVKR = CreateObject("Scripting.Dictionary")
     DictVKR.CompareMode = vbTextCompare
     Set VKRWB = OpenWorkbookReadOnly(filePath, VKRWasAlreadyOpen)
-    If VKRWB Is Nothing Then
-        Err.Raise vbObjectError + 1500, , "Не удалось открыть файл VKR."
-    End If
+    If VKRWB Is Nothing Then Err.Raise vbObjectError + 1500, , "Не удалось открыть файл VKR."
     RemoveFiltersFromWorkbook VKRWB
     Set ws = VKRWB.Worksheets(1)
     colINN = GetHeaderColumn(ws, "inn")
     colVKR = GetHeaderColumn(ws, "vkr")
-    If colINN = 0 Then
-        Err.Raise vbObjectError + 1501, , "В выбранном VKR-файле не найден столбец inn."
-    End If
-    If colVKR = 0 Then
-        Err.Raise vbObjectError + 1502, , "В выбранном VKR-файле не найден столбец vkr."
-    End If
+    If colINN = 0 Then Err.Raise vbObjectError + 1501, , "В выбранном VKR-файле не найден столбец inn."
+    If colVKR = 0 Then Err.Raise vbObjectError + 1502, , "В выбранном VKR-файле не найден столбец vkr."
     lastRow = ws.Cells(ws.Rows.Count, colINN).End(xlUp).Row
     For r = 2 To lastRow
         inn = NormalizeINN(ws.Cells(r, colINN).Value)
         If Len(inn) > 0 Then
             vkr = SafeString(ws.Cells(r, colVKR).Value)
-            If Not DictVKR.Exists(inn) Then
-                DictVKR.Add inn, vkr
-            End If
+            If Not DictVKR.Exists(inn) Then DictVKR.Add inn, vkr
         End If
     Next r
 End Sub
@@ -613,11 +596,7 @@ End Function
 Private Function CalculateDelRating(ByVal rating As String, ByVal newRating As String) As Variant
     Dim oldValue As Double
     Dim newValue As Double
-    If Len(Trim$(rating)) = 0 Then
-        CalculateDelRating = ""
-        Exit Function
-    End If
-    If Len(Trim$(newRating)) = 0 Then
+    If Len(Trim$(rating)) = 0 Or Len(Trim$(newRating)) = 0 Then
         CalculateDelRating = ""
         Exit Function
     End If
@@ -633,20 +612,14 @@ Private Sub RemoveFiltersFromWorkbook(ByVal wb As Workbook)
     Dim ws As Worksheet
     On Error Resume Next
     For Each ws In wb.Worksheets
-        If ws.FilterMode Then
-            ws.ShowAllData
-        End If
-        If ws.AutoFilterMode Then
-            ws.AutoFilterMode = False
-        End If
+        If ws.FilterMode Then ws.ShowAllData
+        If ws.AutoFilterMode Then ws.AutoFilterMode = False
     Next ws
     On Error GoTo 0
 End Sub
 Private Function GetIndustryColumn(ByVal ws As Worksheet) As Long
     GetIndustryColumn = GetHeaderColumn(ws, "Отрасль")
-    If GetIndustryColumn = 0 Then
-        GetIndustryColumn = GetHeaderColumn(ws, "Industry")
-    End If
+    If GetIndustryColumn = 0 Then GetIndustryColumn = GetHeaderColumn(ws, "Industry")
 End Function
 Private Function GetHeaderColumn(ByVal ws As Worksheet, ByVal headerName As String) As Long
     Dim lastCol As Long
