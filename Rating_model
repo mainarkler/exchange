@@ -20,6 +20,7 @@ Private DictCON2 As Object
 Private DictVKR As Object
 Private DictUsed1 As Object
 Private DictUsed2 As Object
+Private DictCategory As Object
 Public Sub BuildIssuerTable()
     Dim filePath As String
     Dim vkrFilePath As String
@@ -41,6 +42,7 @@ Public Sub BuildIssuerTable()
     Dim newRating As String
     Dim delRating As Variant
     Dim key As String
+    Dim category As String
     Dim con1Value As Variant
     Dim con2Value As Variant
     Dim errText As String
@@ -91,6 +93,7 @@ Public Sub BuildIssuerTable()
     LoadCredDictionary SourceWB.Worksheets("CLCRED1"), DictCRED1, DictUsed1
     LoadCredDictionary SourceWB.Worksheets("CLCRED2"), DictCRED2, DictUsed2
     LoadConDictionary SourceWB.Worksheets("CLCON"), DictCON1, DictCON2
+    LoadCategoryDictionary SourceWB.Worksheets("Contrparty_Category")
     LoadINNWorkbook
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
@@ -162,12 +165,14 @@ Public Sub BuildIssuerTable()
             key = Trim$(code)
             con1Value = ""
             con2Value = ""
+            category = ""
             If DictCON1.Exists(key) Then con1Value = DictCON1(key)
             If DictCON2.Exists(key) Then con2Value = DictCON2(key)
+            If DictCategory.Exists(key) Then category = DictCategory(key)
             wsResult.Cells(outputRow, 11).Value = CalculateCLCON1(con1Value, rating)
             wsResult.Cells(outputRow, 12).Value = CalculateCLCON2(rating)
-            wsResult.Cells(outputRow, 16).Value = CalculateNegativeCLCONChange(con1Value, CalculateCLCON1(con1Value, newRating))
-            wsResult.Cells(outputRow, 17).Value = CalculateNegativeCLCONChange(con2Value, CalculateCLCON2(newRating))
+            wsResult.Cells(outputRow, 16).Value = CalculateCategoryCLCONChange(con1Value, category, True, newRating)
+            wsResult.Cells(outputRow, 17).Value = CalculateCategoryCLCONChange(con2Value, category, False, newRating)
             wsResult.Cells(outputRow, 13).Value = industry
             outputRow = outputRow + 1
         End If
@@ -200,6 +205,7 @@ CleanExit:
     Set DictVKR = Nothing
     Set DictUsed1 = Nothing
     Set DictUsed2 = Nothing
+    Set DictCategory = Nothing
     Set VKRWB = Nothing
     Set INNWB = Nothing
     Set SourceWB = Nothing
@@ -223,6 +229,7 @@ ErrorHandler:
     Set DictVKR = Nothing
     Set DictUsed1 = Nothing
     Set DictUsed2 = Nothing
+    Set DictCategory = Nothing
     Set VKRWB = Nothing
     Set INNWB = Nothing
     Set SourceWB = Nothing
@@ -239,8 +246,6 @@ Private Function CalculateCLCON1(ByVal currentLimit As Variant, ByVal ratingValu
     CalculateCLCON1 = currentLimit
     If Not TryGetRatingNumber(ratingValue, ratingNumber) Then Exit Function
     If Not TryGetPercentValue(currentLimit, limitPercent) Then Exit Function
-    If Abs(limitPercent - 0.15) < 0.000001 Or Abs(limitPercent - 1#) < 0.000001 Then Exit Function
-    If Abs(limitPercent - 0.1) > 0.000001 And Abs(limitPercent - 0.05) > 0.000001 Then Exit Function
     Select Case ratingNumber
         Case Is <= 12
             CalculateCLCON1 = 0.1
@@ -263,6 +268,29 @@ Private Function CalculateCLCON2(ByVal ratingValue As Variant) As Variant
             CalculateCLCON2 = 0.05
         Case Is >= 19
             CalculateCLCON2 = 0
+    End Select
+End Function
+Private Function CalculateCategoryCLCONChange(ByVal currentLimit As Variant, ByVal category As String, ByVal isCLCON1 As Boolean, ByVal ratingValue As Variant) As Variant
+    Dim targetLimit As Double
+    Dim normalizedCategory As String
+    normalizedCategory = Trim$(Replace(category, Chr(160), " "))
+    Select Case normalizedCategory
+        Case "1"
+            targetLimit = 0.15
+            CalculateCategoryCLCONChange = CalculateNegativeCLCONChange(currentLimit, targetLimit)
+        Case "2"
+            If isCLCON1 Then
+                targetLimit = 0.25
+            Else
+                targetLimit = 0.15
+            End If
+            CalculateCategoryCLCONChange = CalculateNegativeCLCONChange(currentLimit, targetLimit)
+        Case Else
+            If isCLCON1 Then
+                CalculateCategoryCLCONChange = CalculateNegativeCLCONChange(currentLimit, CalculateCLCON1(currentLimit, ratingValue))
+            Else
+                CalculateCategoryCLCONChange = CalculateNegativeCLCONChange(currentLimit, CalculateCLCON2(ratingValue))
+            End If
     End Select
 End Function
 Private Function CalculateNegativeCLCONChange(ByVal currentLimit As Variant, ByVal calculatedLimit As Variant) As Variant
@@ -301,6 +329,23 @@ Private Function TryGetPercentValue(ByVal value As Variant, ByRef percentValue A
     percentValue = CDbl(s) / 100
     TryGetPercentValue = True
 End Function
+Private Sub LoadCategoryDictionary(ByVal ws As Worksheet)
+    Dim lastRow As Long
+    Dim r As Long
+    Dim issuerId As String
+    Dim category As String
+    If ws Is Nothing Then Err.Raise vbObjectError + 1700, , "Не найден лист Contrparty_Category."
+    Set DictCategory = CreateObject("Scripting.Dictionary")
+    DictCategory.CompareMode = vbTextCompare
+    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
+    For r = 2 To lastRow
+        issuerId = Trim$(Replace(SafeString(ws.Cells(r, 1).Value), Chr(160), " "))
+        category = Trim$(Replace(SafeString(ws.Cells(r, 3).Value), Chr(160), " "))
+        If Len(issuerId) > 0 Then
+            If Not DictCategory.Exists(issuerId) Then DictCategory.Add issuerId, category
+        End If
+    Next r
+End Sub
 Private Sub ApplyRulesColoringAndGroup(ByVal wsResult As Worksheet, ByVal lastDataRow As Long)
     Dim wsRules As Worksheet
     Dim colRuleNewRating As Long
@@ -593,6 +638,7 @@ Private Sub ValidateSourceWorkbook(ByVal wb As Workbook)
     If Not SheetExists(wb, "CLCRED1") Then Err.Raise vbObjectError + 1101, , "В файле отсутствует лист CLCRED1."
     If Not SheetExists(wb, "CLCRED2") Then Err.Raise vbObjectError + 1102, , "В файле отсутствует лист CLCRED2."
     If Not SheetExists(wb, "CLCON") Then Err.Raise vbObjectError + 1103, , "В файле отсутствует лист CLCON."
+    If Not SheetExists(wb, "Contrparty_Category") Then Err.Raise vbObjectError + 1104, , "В файле отсутствует лист Contrparty_Category."
 End Sub
 Private Sub LoadCredDictionary(ByVal ws As Worksheet, ByVal dictLimit As Object, ByVal dictUsed As Object)
     Dim colIssuer As Long
