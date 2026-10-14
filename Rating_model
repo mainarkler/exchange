@@ -93,7 +93,7 @@ Public Sub BuildIssuerTable()
     LoadCredDictionary SourceWB.Worksheets("CLCRED1"), DictCRED1, DictUsed1
     LoadCredDictionary SourceWB.Worksheets("CLCRED2"), DictCRED2, DictUsed2
     LoadConDictionary SourceWB.Worksheets("CLCON"), DictCON1, DictCON2
-    LoadCategoryDictionary SourceWB.Worksheets("Contrparty_Category")
+    LoadCategoryDictionary ThisWorkbook.Worksheets("Contrparty_Category")
     LoadINNWorkbook
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
@@ -638,7 +638,6 @@ Private Sub ValidateSourceWorkbook(ByVal wb As Workbook)
     If Not SheetExists(wb, "CLCRED1") Then Err.Raise vbObjectError + 1101, , "В файле отсутствует лист CLCRED1."
     If Not SheetExists(wb, "CLCRED2") Then Err.Raise vbObjectError + 1102, , "В файле отсутствует лист CLCRED2."
     If Not SheetExists(wb, "CLCON") Then Err.Raise vbObjectError + 1103, , "В файле отсутствует лист CLCON."
-    If Not SheetExists(wb, "Contrparty_Category") Then Err.Raise vbObjectError + 1104, , "В файле отсутствует лист Contrparty_Category."
 End Sub
 Private Sub LoadCredDictionary(ByVal ws As Worksheet, ByVal dictLimit As Object, ByVal dictUsed As Object)
     Dim colIssuer As Long
