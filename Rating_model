@@ -41,7 +41,8 @@ Public Sub BuildIssuerTable()
     Dim newRating As String
     Dim delRating As Variant
     Dim key As String
-    Dim value As Variant
+    Dim con1Value As Variant
+    Dim con2Value As Variant
     On Error GoTo ErrorHandler
     Application.ScreenUpdating = False
     Application.EnableEvents = False
@@ -103,7 +104,6 @@ Public Sub BuildIssuerTable()
     If colIndustry = 0 Then Err.Raise vbObjectError + 1012, , "На листе CLCRED2 не найден столбец Отрасль."
     If Not SheetExists(ThisWorkbook, "limit_model") Then Err.Raise vbObjectError + 1013, , "В книге с макросом не найден лист limit_model."
     lastRow = wsBase.Cells(wsBase.Rows.Count, colIssuer).End(xlUp).Row
-    ' Лист уже очищен в начале процедуры; здесь задаём заголовки результата.
     wsResult.Cells(1, 2).Value = "Issuer"
     wsResult.Cells(1, 3).Value = "Code"
     wsResult.Cells(1, 4).Value = "Rating"
@@ -118,6 +118,8 @@ Public Sub BuildIssuerTable()
     wsResult.Cells(1, 13).Value = "Отрасль"
     wsResult.Cells(1, 14).Value = "Reculc Used2"
     wsResult.Cells(1, 15).Value = "Reculc Used1"
+    wsResult.Cells(1, 16).Value = "CLCON1_Change"
+    wsResult.Cells(1, 17).Value = "CLCON2_Change"
     outputRow = RESULT_START_ROW
     For r = 2 To lastRow
         issuer = Trim$(SafeString(wsBase.Cells(r, colIssuer).Value))
@@ -149,8 +151,14 @@ Public Sub BuildIssuerTable()
             If DictCRED2.Exists(key) Then wsResult.Cells(outputRow, 9).Value = DictCRED2(key)
             If DictUsed2.Exists(key) Then wsResult.Cells(outputRow, 10).Value = DictUsed2(key)
             key = Trim$(code)
-            If DictCON1.Exists(key) Then wsResult.Cells(outputRow, 11).Value = DictCON1(key)
-            If DictCON2.Exists(key) Then wsResult.Cells(outputRow, 12).Value = DictCON2(key)
+            con1Value = ""
+            con2Value = ""
+            If DictCON1.Exists(key) Then con1Value = DictCON1(key)
+            If DictCON2.Exists(key) Then con2Value = DictCON2(key)
+            wsResult.Cells(outputRow, 11).Value = CalculateCLCON1(con1Value, rating)
+            wsResult.Cells(outputRow, 12).Value = CalculateCLCON2(rating)
+            wsResult.Cells(outputRow, 16).Value = CalculateCLCON1(con1Value, newRating)
+            wsResult.Cells(outputRow, 17).Value = CalculateCLCON2(newRating)
             wsResult.Cells(outputRow, 13).Value = industry
             outputRow = outputRow + 1
         End If
@@ -162,16 +170,14 @@ NextRow:
         CalculateReculcUsed2 wsResult, outputRow - 1
         CalculateReculcUsed1 wsResult, outputRow - 1
     End If
-    wsResult.Range("B1:O1").Font.Bold = True
+    wsResult.Range("B1:Q1").Font.Bold = True
     wsResult.Range("G2:G" & wsResult.Rows.Count).NumberFormat = "#,##0"
     wsResult.Range("I2:I" & wsResult.Rows.Count).NumberFormat = "#,##0"
     wsResult.Range("H2:H" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("J2:J" & wsResult.Rows.Count).NumberFormat = "0%"
-    wsResult.Range("K2:K" & wsResult.Rows.Count).NumberFormat = "0%"
-    wsResult.Range("L2:L" & wsResult.Rows.Count).NumberFormat = "0%"
-    wsResult.Range("N2:N" & wsResult.Rows.Count).NumberFormat = "0%"
-    wsResult.Range("O2:O" & wsResult.Rows.Count).NumberFormat = "0%"
-    wsResult.Range("B:O").EntireColumn.AutoFit
+    wsResult.Range("K2:L" & wsResult.Rows.Count).NumberFormat = "0%"
+    wsResult.Range("N2:Q" & wsResult.Rows.Count).NumberFormat = "0%"
+    wsResult.Range("B:Q").EntireColumn.AutoFit
 CleanExit:
     On Error Resume Next
     CloseWorkbookWithoutSave VKRWB, VKRWasAlreadyOpen
@@ -219,6 +225,64 @@ ErrorHandler:
     On Error GoTo 0
     MsgBox errText, vbCritical, "Ошибка"
 End Sub
+Private Function CalculateCLCON1(ByVal currentLimit As Variant, ByVal ratingValue As Variant) As Variant
+    Dim limitPercent As Double
+    Dim ratingNumber As Double
+    CalculateCLCON1 = currentLimit
+    If Not TryGetRatingNumber(ratingValue, ratingNumber) Then Exit Function
+    If Not TryGetPercentValue(currentLimit, limitPercent) Then Exit Function
+    If Abs(limitPercent - 0.15) < 0.000001 Or Abs(limitPercent - 1#) < 0.000001 Then Exit Function
+    If Abs(limitPercent - 0.1) > 0.000001 And Abs(limitPercent - 0.05) > 0.000001 Then Exit Function
+    Select Case ratingNumber
+        Case Is <= 12
+            CalculateCLCON1 = 0.1
+        Case 13, 14
+            CalculateCLCON1 = 0.05
+        Case Is >= 15
+            CalculateCLCON1 = 0
+    End Select
+End Function
+Private Function CalculateCLCON2(ByVal ratingValue As Variant) As Variant
+    Dim ratingNumber As Double
+    CalculateCLCON2 = ""
+    If Not TryGetRatingNumber(ratingValue, ratingNumber) Then Exit Function
+    Select Case ratingNumber
+        Case Is <= 12
+            CalculateCLCON2 = 0.15
+        Case 13 To 16
+            CalculateCLCON2 = 0.1
+        Case 17 To 18
+            CalculateCLCON2 = 0.05
+        Case Is >= 19
+            CalculateCLCON2 = 0
+    End Select
+End Function
+Private Function TryGetRatingNumber(ByVal value As Variant, ByRef ratingNumber As Double) As Boolean
+    Dim s As String
+    TryGetRatingNumber = False
+    If IsError(value) Or IsEmpty(value) Or IsNull(value) Then Exit Function
+    s = Trim$(Replace(SafeString(value), Chr(160), " "))
+    If Len(s) = 0 Or Not IsNumeric(s) Then Exit Function
+    ratingNumber = CDbl(s)
+    TryGetRatingNumber = True
+End Function
+Private Function TryGetPercentValue(ByVal value As Variant, ByRef percentValue As Double) As Boolean
+    Dim s As String
+    TryGetPercentValue = False
+    If IsError(value) Or IsEmpty(value) Or IsNull(value) Then Exit Function
+    If IsNumeric(value) Then
+        percentValue = CDbl(value)
+        If percentValue > 1 And percentValue <= 100 Then percentValue = percentValue / 100
+        TryGetPercentValue = True
+        Exit Function
+    End If
+    s = Trim$(Replace(SafeString(value), Chr(160), " "))
+    s = Replace(s, "%", "")
+    s = Trim$(s)
+    If Len(s) = 0 Or Not IsNumeric(s) Then Exit Function
+    percentValue = CDbl(s) / 100
+    TryGetPercentValue = True
+End Function
 Private Sub ApplyRulesColoringAndGroup(ByVal wsResult As Worksheet, ByVal lastDataRow As Long)
     Dim wsRules As Worksheet
     Dim colRuleNewRating As Long
@@ -275,7 +339,7 @@ Private Sub SortResultByGroup(ByVal ws As Worksheet, ByVal lastDataRow As Long)
     Dim sortRange As Range
     Dim keyRange As Range
     If lastDataRow < RESULT_START_ROW Then Exit Sub
-    Set sortRange = ws.Range("B1:N" & lastDataRow)
+    Set sortRange = ws.Range("B1:Q" & lastDataRow)
     Set keyRange = ws.Range("N1:N" & lastDataRow)
     With ws.Sort
         .SortFields.Clear
@@ -338,9 +402,7 @@ Private Sub CalculateReculcUsed2(ByVal wsResult As Worksheet, ByVal lastDataRow 
                                 If IsNumeric(percentValue) Then
                                     percent = CDbl(percentValue)
                                     If percent > 1 And percent <= 100 Then percent = percent / 100
-                                    If percent > 0 And percent <= 1 Then
-                                        wsResult.Cells(r, 14).Value = CDbl(used2) / percent
-                                    End If
+                                    If percent > 0 And percent <= 1 Then wsResult.Cells(r, 14).Value = CDbl(used2) / percent
                                 End If
                             End If
                         End If
@@ -369,14 +431,11 @@ Private Sub CalculateReculcUsed1(ByVal wsResult As Worksheet, ByVal lastDataRow 
     Dim foundRow As Variant
     Dim foundCol As Variant
     Dim percent As Double
-
     Set wsModel = ThisWorkbook.Worksheets("limit_model")
     wsResult.Cells(1, 15).Value = "Reculc Used1"
-
     For r = RESULT_START_ROW To lastDataRow
         wsResult.Cells(r, 15).ClearContents
         delRating = wsResult.Cells(r, 6).Value
-
         If Not IsError(delRating) Then
             If IsNumeric(delRating) Then
                 If CDbl(delRating) < 0 Then
@@ -384,7 +443,6 @@ Private Sub CalculateReculcUsed1(ByVal wsResult As Worksheet, ByVal lastDataRow 
                     newRating = wsResult.Cells(r, 5).Value
                     used1Value = wsResult.Cells(r, 8).Value
                     industry = NormalizeRuleValue(wsResult.Cells(r, 13).Value)
-
                     Select Case industry
                         Case "Облигации Субъектов РФ"
                             Set ratingRange = wsModel.Range("BT4:BT17")
@@ -399,27 +457,20 @@ Private Sub CalculateReculcUsed1(ByVal wsResult As Worksheet, ByVal lastDataRow 
                             Set newRatingRange = wsModel.Range("BU41:BX41")
                             Set matrixRange = wsModel.Range("BU42:BX55")
                     End Select
-
                     If Not IsError(used1Value) And IsNumeric(used1Value) Then
                         foundRow = FindMatrixPosition(ratingRange, rating)
                         foundCol = FindMatrixPosition(newRatingRange, newRating)
-
                         If Not IsError(foundRow) And Not IsError(foundCol) Then
                             percentValue = matrixRange.Cells(CLng(foundRow), CLng(foundCol)).Value
-
                             If Not IsError(percentValue) Then
                                 If IsNumeric(percentValue) Then
                                     percent = CDbl(percentValue)
                                     If percent > 1 And percent <= 100 Then percent = percent / 100
-
-                                    If percent > 0 And percent <= 1 Then
-                                        wsResult.Cells(r, 15).Value = CDbl(used1Value) / percent
-                                    End If
+                                    If percent > 0 And percent <= 1 Then wsResult.Cells(r, 15).Value = CDbl(used1Value) / percent
                                 End If
                             End If
                         End If
                     End If
-
                     Set ratingRange = Nothing
                     Set newRatingRange = Nothing
                     Set matrixRange = Nothing
@@ -427,10 +478,8 @@ Private Sub CalculateReculcUsed1(ByVal wsResult As Worksheet, ByVal lastDataRow 
             End If
         End If
     Next r
-
     wsResult.Range("O2:O" & lastDataRow).NumberFormat = "0%"
 End Sub
-
 Private Function FindMatrixPosition(ByVal searchRange As Range, ByVal searchValue As Variant) As Variant
     Dim cell As Range
     FindMatrixPosition = CVErr(xlErrNA)
