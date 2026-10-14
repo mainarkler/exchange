@@ -1011,36 +1011,51 @@ Private Sub WriteOutputCell(ByVal ws As Worksheet, ByVal rowNum As Long, ByVal o
     Dim textValue As String
     Dim numericValue As Double
     Dim dt As Date
+
     targetCol = GetOutputWorksheetColumn(outputIndex)
     If targetCol = 0 Then Exit Sub
+
+    ' Обработка даты
     If outputIndex = COL_EXPIRATION Then
         If IsDateValue(rawValue) Then
             dt = CDate(rawValue)
-            ws.Cells(rowNum, targetCol).value = dt
+            ws.Cells(rowNum, targetCol).Value = dt
             ws.Cells(rowNum, targetCol).NumberFormat = DATE_FORMAT
             DebugLog "T" & rowNum & " = " & Format$(dt, DATE_FORMAT)
         Else
-            ws.Cells(rowNum, targetCol).value = "-"
+            ws.Cells(rowNum, targetCol).Value = "-"
             DebugLog "T" & rowNum & " = -"
         End If
         Exit Sub
     End If
+
     textValue = SafeListValue(rawValue)
+
+    ' Пустые значения заменяем прочерком
     If Len(Trim$(textValue)) = 0 Or textValue = "-" Then
-        ws.Cells(rowNum, targetCol).value = "-"
+        ws.Cells(rowNum, targetCol).Value = "-"
         Exit Sub
     End If
+
+    ' Обработка числовых колонок лимитов и утилизации
     If IsNumericOutputIndex(outputIndex) Then
         If IsNumeric(textValue) Then
             numericValue = CDbl(textValue)
-            ws.Cells(rowNum, targetCol).value = numericValue
-            ws.Cells(rowNum, targetCol).NumberFormat = NUMBER_FORMAT
+
+            ' Ноль заменяем прочерком
+            If numericValue = 0 Then
+                ws.Cells(rowNum, targetCol).Value = "-"
+            Else
+                ws.Cells(rowNum, targetCol).Value = numericValue
+                ws.Cells(rowNum, targetCol).NumberFormat = NUMBER_FORMAT
+            End If
         Else
-            ws.Cells(rowNum, targetCol).value = textValue
+            ws.Cells(rowNum, targetCol).Value = textValue
         End If
     Else
-        ws.Cells(rowNum, targetCol).value = textValue
+        ws.Cells(rowNum, targetCol).Value = textValue
     End If
+End Sub
 End Sub
 Private Sub CommandButton3_Click()
     Dim ws As Worksheet
