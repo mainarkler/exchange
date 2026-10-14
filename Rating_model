@@ -43,6 +43,15 @@ Public Sub BuildIssuerTable()
     Dim key As String
     Dim con1Value As Variant
     Dim con2Value As Variant
+    Dim errText As String
+    Dim oldScreenUpdating As Boolean
+    Dim oldEnableEvents As Boolean
+    Dim oldDisplayAlerts As Boolean
+    Dim oldAskToUpdateLinks As Boolean
+    oldScreenUpdating = Application.ScreenUpdating
+    oldEnableEvents = Application.EnableEvents
+    oldDisplayAlerts = Application.DisplayAlerts
+    oldAskToUpdateLinks = Application.AskToUpdateLinks
     On Error GoTo ErrorHandler
     Application.ScreenUpdating = False
     Application.EnableEvents = False
@@ -157,8 +166,8 @@ Public Sub BuildIssuerTable()
             If DictCON2.Exists(key) Then con2Value = DictCON2(key)
             wsResult.Cells(outputRow, 11).Value = CalculateCLCON1(con1Value, rating)
             wsResult.Cells(outputRow, 12).Value = CalculateCLCON2(rating)
-            wsResult.Cells(outputRow, 16).Value = CalculateCLCON1(con1Value, newRating)
-            wsResult.Cells(outputRow, 17).Value = CalculateCLCON2(newRating)
+            wsResult.Cells(outputRow, 16).Value = CalculateNegativeCLCONChange(con1Value, CalculateCLCON1(con1Value, newRating))
+            wsResult.Cells(outputRow, 17).Value = CalculateNegativeCLCONChange(con2Value, CalculateCLCON2(newRating))
             wsResult.Cells(outputRow, 13).Value = industry
             outputRow = outputRow + 1
         End If
@@ -194,14 +203,13 @@ CleanExit:
     Set VKRWB = Nothing
     Set INNWB = Nothing
     Set SourceWB = Nothing
-    Application.AskToUpdateLinks = True
-    Application.DisplayAlerts = True
-    Application.EnableEvents = True
-    Application.ScreenUpdating = True
+    Application.AskToUpdateLinks = oldAskToUpdateLinks
+    Application.DisplayAlerts = oldDisplayAlerts
+    Application.EnableEvents = oldEnableEvents
+    Application.ScreenUpdating = oldScreenUpdating
     On Error GoTo 0
     Exit Sub
 ErrorHandler:
-    Dim errText As String
     errText = "Ошибка:" & vbCrLf & Err.Number & " - " & Err.Description
     On Error Resume Next
     CloseWorkbookWithoutSave VKRWB, VKRWasAlreadyOpen
@@ -218,10 +226,10 @@ ErrorHandler:
     Set VKRWB = Nothing
     Set INNWB = Nothing
     Set SourceWB = Nothing
-    Application.AskToUpdateLinks = True
-    Application.DisplayAlerts = True
-    Application.EnableEvents = True
-    Application.ScreenUpdating = True
+    Application.AskToUpdateLinks = oldAskToUpdateLinks
+    Application.DisplayAlerts = oldDisplayAlerts
+    Application.EnableEvents = oldEnableEvents
+    Application.ScreenUpdating = oldScreenUpdating
     On Error GoTo 0
     MsgBox errText, vbCritical, "Ошибка"
 End Sub
@@ -256,6 +264,16 @@ Private Function CalculateCLCON2(ByVal ratingValue As Variant) As Variant
         Case Is >= 19
             CalculateCLCON2 = 0
     End Select
+End Function
+Private Function CalculateNegativeCLCONChange(ByVal currentLimit As Variant, ByVal calculatedLimit As Variant) As Variant
+    Dim originalValue As Double
+    Dim calculatedValue As Double
+    Dim difference As Double
+    CalculateNegativeCLCONChange = ""
+    If Not TryGetPercentValue(currentLimit, originalValue) Then Exit Function
+    If Not TryGetPercentValue(calculatedLimit, calculatedValue) Then Exit Function
+    difference = calculatedValue - originalValue
+    If difference < -0.000001 Then CalculateNegativeCLCONChange = difference
 End Function
 Private Function TryGetRatingNumber(ByVal value As Variant, ByRef ratingNumber As Double) As Boolean
     Dim s As String
