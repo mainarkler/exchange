@@ -1,4 +1,3 @@
-
 Option Explicit
 Private Const INITIAL_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers"
 Private Const INN_ID_FILE As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\ИНН_id.xlsx"
@@ -49,6 +48,10 @@ Public Sub BuildIssuerTable()
     Application.DisplayAlerts = False
     Application.AskToUpdateLinks = False
     Set wsResult = ThisWorkbook.Worksheets(RESULT_SHEET)
+    With wsResult
+        If .AutoFilterMode Then .AutoFilterMode = False
+        .Cells.Clear
+    End With
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
         .Title = "Выберите основной файл"
@@ -100,9 +103,7 @@ Public Sub BuildIssuerTable()
     If colIndustry = 0 Then Err.Raise vbObjectError + 1012, , "На листе CLCRED2 не найден столбец Отрасль."
     If Not SheetExists(ThisWorkbook, "limit_model") Then Err.Raise vbObjectError + 1013, , "В книге с макросом не найден лист limit_model."
     lastRow = wsBase.Cells(wsBase.Rows.Count, colIssuer).End(xlUp).Row
-    wsResult.Range("B2:N" & wsResult.Rows.Count).ClearContents
-    wsResult.Range("B2:M" & wsResult.Rows.Count).Interior.Pattern = xlNone
-    wsResult.Range("B1:N1").ClearContents
+    ' Лист уже очищен в начале процедуры; здесь задаём заголовки результата.
     wsResult.Cells(1, 2).Value = "Issuer"
     wsResult.Cells(1, 3).Value = "Code"
     wsResult.Cells(1, 4).Value = "Rating"
@@ -115,6 +116,8 @@ Public Sub BuildIssuerTable()
     wsResult.Cells(1, 11).Value = "CLCON1"
     wsResult.Cells(1, 12).Value = "CLCON2"
     wsResult.Cells(1, 13).Value = "Отрасль"
+    wsResult.Cells(1, 14).Value = "Reculc Used2"
+    wsResult.Cells(1, 15).Value = "Reculc Used1"
     outputRow = RESULT_START_ROW
     For r = 2 To lastRow
         issuer = Trim$(SafeString(wsBase.Cells(r, colIssuer).Value))
@@ -157,10 +160,9 @@ NextRow:
         ApplyRulesColoringAndGroup wsResult, outputRow - 1
         SortResultByGroup wsResult, outputRow - 1
         CalculateReculcUsed2 wsResult, outputRow - 1
-    Else
-        wsResult.Cells(1, 14).Value = "Reculc Used2"
+        CalculateReculcUsed1 wsResult, outputRow - 1
     End If
-    wsResult.Range("B1:N1").Font.Bold = True
+    wsResult.Range("B1:O1").Font.Bold = True
     wsResult.Range("G2:G" & wsResult.Rows.Count).NumberFormat = "#,##0"
     wsResult.Range("I2:I" & wsResult.Rows.Count).NumberFormat = "#,##0"
     wsResult.Range("H2:H" & wsResult.Rows.Count).NumberFormat = "0%"
@@ -168,7 +170,8 @@ NextRow:
     wsResult.Range("K2:K" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("L2:L" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("N2:N" & wsResult.Rows.Count).NumberFormat = "0%"
-    wsResult.Range("B:N").EntireColumn.AutoFit
+    wsResult.Range("O2:O" & wsResult.Rows.Count).NumberFormat = "0%"
+    wsResult.Range("B:O").EntireColumn.AutoFit
 CleanExit:
     On Error Resume Next
     CloseWorkbookWithoutSave VKRWB, VKRWasAlreadyOpen
@@ -351,6 +354,83 @@ Private Sub CalculateReculcUsed2(ByVal wsResult As Worksheet, ByVal lastDataRow 
     Next r
     wsResult.Range("N2:N" & lastDataRow).NumberFormat = "0%"
 End Sub
+Private Sub CalculateReculcUsed1(ByVal wsResult As Worksheet, ByVal lastDataRow As Long)
+    Dim wsModel As Worksheet
+    Dim r As Long
+    Dim industry As String
+    Dim rating As Variant
+    Dim newRating As Variant
+    Dim delRating As Variant
+    Dim used1Value As Variant
+    Dim percentValue As Variant
+    Dim ratingRange As Range
+    Dim newRatingRange As Range
+    Dim matrixRange As Range
+    Dim foundRow As Variant
+    Dim foundCol As Variant
+    Dim percent As Double
+
+    Set wsModel = ThisWorkbook.Worksheets("limit_model")
+    wsResult.Cells(1, 15).Value = "Reculc Used1"
+
+    For r = RESULT_START_ROW To lastDataRow
+        wsResult.Cells(r, 15).ClearContents
+        delRating = wsResult.Cells(r, 6).Value
+
+        If Not IsError(delRating) Then
+            If IsNumeric(delRating) Then
+                If CDbl(delRating) < 0 Then
+                    rating = wsResult.Cells(r, 4).Value
+                    newRating = wsResult.Cells(r, 5).Value
+                    used1Value = wsResult.Cells(r, 8).Value
+                    industry = NormalizeRuleValue(wsResult.Cells(r, 13).Value)
+
+                    Select Case industry
+                        Case "Облигации Субъектов РФ"
+                            Set ratingRange = wsModel.Range("BT4:BT17")
+                            Set newRatingRange = wsModel.Range("BU3:BX3")
+                            Set matrixRange = wsModel.Range("BU4:BX17")
+                        Case "Финансовые институты"
+                            Set ratingRange = wsModel.Range("BT24:BT37")
+                            Set newRatingRange = wsModel.Range("BU23:BX23")
+                            Set matrixRange = wsModel.Range("BU24:BX37")
+                        Case Else
+                            Set ratingRange = wsModel.Range("BT42:BT55")
+                            Set newRatingRange = wsModel.Range("BU41:BX41")
+                            Set matrixRange = wsModel.Range("BU42:BX55")
+                    End Select
+
+                    If Not IsError(used1Value) And IsNumeric(used1Value) Then
+                        foundRow = FindMatrixPosition(ratingRange, rating)
+                        foundCol = FindMatrixPosition(newRatingRange, newRating)
+
+                        If Not IsError(foundRow) And Not IsError(foundCol) Then
+                            percentValue = matrixRange.Cells(CLng(foundRow), CLng(foundCol)).Value
+
+                            If Not IsError(percentValue) Then
+                                If IsNumeric(percentValue) Then
+                                    percent = CDbl(percentValue)
+                                    If percent > 1 And percent <= 100 Then percent = percent / 100
+
+                                    If percent > 0 And percent <= 1 Then
+                                        wsResult.Cells(r, 15).Value = CDbl(used1Value) / percent
+                                    End If
+                                End If
+                            End If
+                        End If
+                    End If
+
+                    Set ratingRange = Nothing
+                    Set newRatingRange = Nothing
+                    Set matrixRange = Nothing
+                End If
+            End If
+        End If
+    Next r
+
+    wsResult.Range("O2:O" & lastDataRow).NumberFormat = "0%"
+End Sub
+
 Private Function FindMatrixPosition(ByVal searchRange As Range, ByVal searchValue As Variant) As Variant
     Dim cell As Range
     FindMatrixPosition = CVErr(xlErrNA)
