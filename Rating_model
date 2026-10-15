@@ -1,8 +1,7 @@
-
 Option Explicit
 Private Const INITIAL_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers"
 Private Const INN_ID_FILE As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\ИНН_id.xlsx"
-Private Const VKR_FOLDER As String = "V:\Commons.Risks\RiskReporting\Migration\Файлы рейтинов"
+Private Const VKR_FOLDER As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\Файлы рейтинов"
 Private Const RESULT_SHEET As String = "Sheet1"
 Private Const RULES_SHEET As String = "rules"
 Private Const RESULT_START_ROW As Long = 2
@@ -65,12 +64,6 @@ Public Sub BuildIssuerTable()
     Application.EnableEvents = False
     Application.DisplayAlerts = False
     Application.AskToUpdateLinks = False
-    Debug.Print String$(100, "=")
-    Debug.Print "BUILD ISSUER TABLE: START"
-    Debug.Print "Время запуска: " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
-    Debug.Print "Книга с макросом: " & ThisWorkbook.FullName
-    Debug.Print "Исходный лист CLCON не используется."
-    Debug.Print String$(100, "=")
     ' --------------------------------------------------------
     ' ЛИСТ РЕЗУЛЬТАТА
     ' --------------------------------------------------------
@@ -97,7 +90,6 @@ Public Sub BuildIssuerTable()
         Err.Raise vbObjectError + 1000, , _
             "Не удалось открыть основной файл."
     End If
-    Debug.Print "Основной файл: " & SourceWB.FullName
     RemoveFiltersFromWorkbook SourceWB
     ValidateSourceWorkbook SourceWB
     ' --------------------------------------------------------
@@ -114,9 +106,6 @@ Public Sub BuildIssuerTable()
     DictUsed2.CompareMode = vbTextCompare
     LoadCredDictionary SourceWB.Worksheets("CLCRED1"), DictCRED1, DictUsed1
     LoadCredDictionary SourceWB.Worksheets("CLCRED2"), DictCRED2, DictUsed2
-    Debug.Print "Загружено записей CLCRED1: " & DictCRED1.Count
-    Debug.Print "Загружено записей CLCRED2: " & DictCRED2.Count
-    Debug.Print "Исходные CLCON1/CLCON2 не загружаются."
     ' --------------------------------------------------------
     ' ЗАГРУЗКА КАТЕГОРИЙ
     ' --------------------------------------------------------
@@ -125,7 +114,6 @@ Public Sub BuildIssuerTable()
             "В книге с макросом не найден лист Contrparty_Category."
     End If
     LoadCategoryDictionary ThisWorkbook.Worksheets("Contrparty_Category")
-    Debug.Print "Загружено категорий: " & DictCategory.Count
     ' --------------------------------------------------------
     ' ЗАГРУЗКА ИНН
     ' --------------------------------------------------------
@@ -172,38 +160,34 @@ Public Sub BuildIssuerTable()
     ' --------------------------------------------------------
     ' ЗАГОЛОВКИ РЕЗУЛЬТАТА
     ' --------------------------------------------------------
-    wsResult.Cells(1, 2).Value = "Issuer"
-    wsResult.Cells(1, 3).Value = "Code"
-    wsResult.Cells(1, 4).Value = "Rating"
-    wsResult.Cells(1, 5).Value = "New Rating"
-    wsResult.Cells(1, 6).Value = "Del Rating"
-    wsResult.Cells(1, 7).Value = "ClCRED1"
-    wsResult.Cells(1, 8).Value = "Used1"
-    wsResult.Cells(1, 9).Value = "ClCRED2"
-    wsResult.Cells(1, 10).Value = "Used2"
-    wsResult.Cells(1, 11).Value = "CLCON1"
-    wsResult.Cells(1, 12).Value = "CLCON2"
-    wsResult.Cells(1, 13).Value = "Отрасль"
-    wsResult.Cells(1, 14).Value = "Reculc Used2"
-    wsResult.Cells(1, 15).Value = "Reculc Used1"
-    wsResult.Cells(1, 16).Value = "CLCON1_Change"
-    wsResult.Cells(1, 17).Value = "CLCON2_Change"
-    wsResult.Cells(1, 18).Value = "Category"
+    wsResult.Cells(1, 2).value = "Issuer"
+    wsResult.Cells(1, 3).value = "Code"
+    wsResult.Cells(1, 4).value = "Rating"
+    wsResult.Cells(1, 5).value = "New Rating"
+    wsResult.Cells(1, 6).value = "Del Rating"
+    wsResult.Cells(1, 7).value = "ClCRED1"
+    wsResult.Cells(1, 8).value = "Used1"
+    wsResult.Cells(1, 9).value = "ClCRED2"
+    wsResult.Cells(1, 10).value = "Used2"
+    wsResult.Cells(1, 11).value = "CLCON1"
+    wsResult.Cells(1, 12).value = "CLCON2"
+    wsResult.Cells(1, 13).value = "Отрасль"
+    wsResult.Cells(1, 14).value = "Reculc Used2"
+    wsResult.Cells(1, 15).value = "Reculc Used1"
+    wsResult.Cells(1, 16).value = "CLCON1_Change"
+    wsResult.Cells(1, 17).value = "CLCON2_Change"
+    wsResult.Cells(1, 18).value = "Category"
     outputRow = RESULT_START_ROW
-    Debug.Print String$(100, "-")
-    Debug.Print "НАЧАЛО ОБРАБОТКИ ЭМИТЕНТОВ"
-    Debug.Print "Строк исходного листа: " & lastRow
-    Debug.Print String$(100, "-")
     ' ========================================================
     ' ОБРАБОТКА ЭМИТЕНТОВ
     ' ========================================================
     For r = 2 To lastRow
-        issuer = Trim$(SafeString(wsBase.Cells(r, colIssuer).Value))
-        industry = Trim$(SafeString(wsBase.Cells(r, colIndustry).Value))
+        issuer = Trim$(SafeString(wsBase.Cells(r, colIssuer).value))
+        industry = Trim$(SafeString(wsBase.Cells(r, colIndustry).value))
         If Len(issuer) > 0 And Len(industry) > 0 Then
-            code = Trim$(SafeString(wsBase.Cells(r, colCode).Value))
+            code = Trim$(SafeString(wsBase.Cells(r, colCode).value))
             If colRating > 0 Then
-                rating = SafeString(wsBase.Cells(r, colRating).Value)
+                rating = SafeString(wsBase.Cells(r, colRating).value)
             Else
                 rating = ""
             End If
@@ -221,37 +205,32 @@ Public Sub BuildIssuerTable()
                 End If
             End If
             If Len(Trim$(newRating)) = 0 Then
-                Debug.Print "[SKIP RATING]" & _
-                    " | SourceRow=" & r & _
-                    " | Issuer=" & issuer & _
-                    " | Code=" & code & _
-                    " | Причина: не найден новый рейтинг VKR."
                 GoTo NextRow
             End If
             delRating = CalculateDelRating(rating, newRating)
             ' ------------------------------------------------
             ' ОСНОВНЫЕ ДАННЫЕ ЭМИТЕНТА
             ' ------------------------------------------------
-            wsResult.Cells(outputRow, 2).Value = issuer
-            wsResult.Cells(outputRow, 3).Value = code
-            wsResult.Cells(outputRow, 4).Value = rating
-            wsResult.Cells(outputRow, 5).Value = newRating
-            wsResult.Cells(outputRow, 6).Value = delRating
+            wsResult.Cells(outputRow, 2).value = issuer
+            wsResult.Cells(outputRow, 3).value = code
+            wsResult.Cells(outputRow, 4).value = rating
+            wsResult.Cells(outputRow, 5).value = newRating
+            wsResult.Cells(outputRow, 6).value = delRating
             ' ------------------------------------------------
             ' ДАННЫЕ CLCRED1 И CLCRED2
             ' ------------------------------------------------
             key = Trim$(issuer)
             If DictCRED1.Exists(key) Then
-                wsResult.Cells(outputRow, 7).Value = DictCRED1(key)
+                wsResult.Cells(outputRow, 7).value = DictCRED1(key)
             End If
             If DictUsed1.Exists(key) Then
-                wsResult.Cells(outputRow, 8).Value = DictUsed1(key)
+                wsResult.Cells(outputRow, 8).value = DictUsed1(key)
             End If
             If DictCRED2.Exists(key) Then
-                wsResult.Cells(outputRow, 9).Value = DictCRED2(key)
+                wsResult.Cells(outputRow, 9).value = DictCRED2(key)
             End If
             If DictUsed2.Exists(key) Then
-                wsResult.Cells(outputRow, 10).Value = DictUsed2(key)
+                wsResult.Cells(outputRow, 10).value = DictUsed2(key)
             End If
             ' ------------------------------------------------
             ' КАТЕГОРИЯ
@@ -261,18 +240,7 @@ Public Sub BuildIssuerTable()
             If DictCategory.Exists(key) Then
                 category = DictCategory(key)
             End If
-            wsResult.Cells(outputRow, 18).Value = category
-            ' ------------------------------------------------
-            ' CLCON ДЛЯ ИСХОДНОГО LIMIT
-            '
-            ' Расчёт выполняется по Rating.
-            ' Специальное правило применяется к этому рейтингу
-            ' отдельно, а не к паре Rating/New Rating.
-            ' ------------------------------------------------
-            If TryGetRatingNumber(rating, _
-                                  DummyRatingNumber()) Then
-                ' Расчёт выполняется ниже через функцию.
-            End If
+            wsResult.Cells(outputRow, 18).value = category
             If IsRatingBelow11(rating) Then
                 clcon1Limit = 0.1
                 clcon2Limit = 0.15
@@ -297,55 +265,37 @@ Public Sub BuildIssuerTable()
                     newRating, category)
             End If
             ' K и L — расчётные CLCON для New Limit.
-            wsResult.Cells(outputRow, 11).Value = calculatedCLCON1
-            wsResult.Cells(outputRow, 12).Value = calculatedCLCON2
+            wsResult.Cells(outputRow, 11).value = calculatedCLCON1
+            wsResult.Cells(outputRow, 12).value = calculatedCLCON2
             ' ------------------------------------------------
             ' CHANGE = NEW LIMIT - LIMIT
             ' ------------------------------------------------
             clcon1Change = Empty
             clcon2Change = Empty
             If IsNumeric(clcon1Limit) And IsNumeric(calculatedCLCON1) Then
-                clcon1Change = CDbl(calculatedCLCON1) - CDbl(clcon1Limit)
+                If CDbl(calculatedCLCON1) - CDbl(clcon1Limit) < 0 Then
+                    clcon1Change = CDbl(calculatedCLCON1) - CDbl(clcon1Limit)
+                End If
             End If
             If IsNumeric(clcon2Limit) And IsNumeric(calculatedCLCON2) Then
-                clcon2Change = CDbl(calculatedCLCON2) - CDbl(clcon2Limit)
+                If CDbl(calculatedCLCON2) - CDbl(clcon2Limit) < 0 Then
+                    clcon2Change = CDbl(calculatedCLCON2) - CDbl(clcon2Limit)
+                End If
             End If
             If Not IsEmpty(clcon1Change) Then
-                wsResult.Cells(outputRow, 16).Value = clcon1Change
+                wsResult.Cells(outputRow, 16).value = clcon1Change
             Else
                 wsResult.Cells(outputRow, 16).ClearContents
             End If
             If Not IsEmpty(clcon2Change) Then
-                wsResult.Cells(outputRow, 17).Value = clcon2Change
+                wsResult.Cells(outputRow, 17).value = clcon2Change
             Else
                 wsResult.Cells(outputRow, 17).ClearContents
             End If
             ' ------------------------------------------------
-            ' ЛОГИРОВАНИЕ CLCON
-            ' ------------------------------------------------
-            Debug.Print String$(100, "-")
-            Debug.Print "CLCON LOG: " & issuer
-            Debug.Print "SourceRow=" & r & _
-                        " | ResultRow=" & outputRow
-            Debug.Print "Code=" & code & _
-                        " | Category=" & category
-            Debug.Print "CLCON1 от Limit: " & _
-                        FormatLogValue(clcon1Limit)
-            Debug.Print "CLCON2 от Limit: " & _
-                        FormatLogValue(clcon2Limit)
-            Debug.Print "CLCON1 от New Limit: " & _
-                        FormatLogValue(calculatedCLCON1)
-            Debug.Print "CLCON2 от New Limit: " & _
-                        FormatLogValue(calculatedCLCON2)
-            Debug.Print "CLCON1_Change: " & _
-                        FormatLogValue(clcon1Change)
-            Debug.Print "CLCON2_Change: " & _
-                        FormatLogValue(clcon2Change)
-            Debug.Print String$(100, "-")
-            ' ------------------------------------------------
             ' ОТРАСЛЬ
             ' ------------------------------------------------
-            wsResult.Cells(outputRow, 13).Value = industry
+            wsResult.Cells(outputRow, 13).value = industry
             outputRow = outputRow + 1
         End If
 NextRow:
@@ -353,11 +303,6 @@ NextRow:
     ' ========================================================
     ' ЗАВЕРШЕНИЕ ОБРАБОТКИ
     ' ========================================================
-    Debug.Print String$(100, "-")
-    Debug.Print "ОБРАБОТКА ЭМИТЕНТОВ ЗАВЕРШЕНА"
-    Debug.Print "Количество записанных строк: " & _
-        (outputRow - RESULT_START_ROW)
-    Debug.Print String$(100, "-")
     If outputRow > RESULT_START_ROW Then
         ApplyRulesColoringAndGroup wsResult, outputRow - 1
         SortResultByGroup wsResult, outputRow - 1
@@ -375,10 +320,6 @@ NextRow:
     wsResult.Range("K2:L" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("N2:Q" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("B:R").EntireColumn.AutoFit
-    Debug.Print String$(100, "=")
-    Debug.Print "BUILD ISSUER TABLE: SUCCESS"
-    Debug.Print "Время завершения: " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
-    Debug.Print String$(100, "=")
 CleanExit:
     On Error Resume Next
     CloseWorkbookWithoutSave VKRWB, VKRWasAlreadyOpen
@@ -403,10 +344,6 @@ CleanExit:
 ErrorHandler:
     errText = "Ошибка:" & vbCrLf & _
               Err.Number & " - " & Err.Description
-    Debug.Print String$(100, "!")
-    Debug.Print "BUILD ISSUER TABLE: ERROR"
-    Debug.Print errText
-    Debug.Print String$(100, "!")
     On Error Resume Next
     CloseWorkbookWithoutSave VKRWB, VKRWasAlreadyOpen
     CloseWorkbookWithoutSave INNWB, INNWasAlreadyOpen
@@ -436,24 +373,6 @@ Private Function IsRatingBelow11(ByVal ratingValue As Variant) As Boolean
     IsRatingBelow11 = False
     If TryGetRatingNumber(ratingValue, ratingNumber) Then
         IsRatingBelow11 = (ratingNumber < 11)
-    End If
-End Function
-' ============================================================
-' ЛОГИРОВАНИЕ
-' ============================================================
-Private Function FormatLogValue(ByVal value As Variant) As String
-    If IsError(value) Then
-        FormatLogValue = "<ОШИБКА EXCEL>"
-    ElseIf IsEmpty(value) Then
-        FormatLogValue = "<ПУСТО>"
-    ElseIf IsNull(value) Then
-        FormatLogValue = "<NULL>"
-    ElseIf Len(Trim$(SafeString(value))) = 0 Then
-        FormatLogValue = "<ПУСТО>"
-    ElseIf IsNumeric(value) Then
-        FormatLogValue = Format$(CDbl(value), "0.000000")
-    Else
-        FormatLogValue = CStr(value)
     End If
 End Function
 ' ============================================================
@@ -549,8 +468,8 @@ Private Sub LoadCategoryDictionary(ByVal ws As Worksheet)
     DictCategory.CompareMode = vbTextCompare
     lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
     For r = 2 To lastRow
-        issuerId = NormalizeCode(ws.Cells(r, 1).Value)
-        category = NormalizeCategory(ws.Cells(r, 3).Value)
+        issuerId = NormalizeCode(ws.Cells(r, 1).value)
+        category = NormalizeCategory(ws.Cells(r, 3).value)
         If Len(issuerId) > 0 Then
             If Not DictCategory.Exists(issuerId) Then
                 DictCategory.Add issuerId, category
@@ -627,15 +546,15 @@ Private Sub ApplyRulesColoringAndGroup( _
     lastRuleRow = wsRules.Cells(wsRules.Rows.Count, colRuleGroup).End(xlUp).Row
     wsResult.Range("B" & RESULT_START_ROW & ":M" & lastDataRow).Interior.Pattern = xlNone
     wsResult.Range("N1:N" & lastDataRow).ClearContents
-    wsResult.Cells(1, 14).Value = "SortGroup"
+    wsResult.Cells(1, 14).value = "SortGroup"
     For r = RESULT_START_ROW To lastDataRow
-        resultNewRating = NormalizeRuleValue(wsResult.Cells(r, 5).Value)
-        resultDelRating = NormalizeRuleValue(wsResult.Cells(r, 6).Value)
+        resultNewRating = NormalizeRuleValue(wsResult.Cells(r, 5).value)
+        resultDelRating = NormalizeRuleValue(wsResult.Cells(r, 6).value)
         groupNumber = 999
         For rr = 2 To lastRuleRow
-            ruleNewRating = NormalizeRuleValue(wsRules.Cells(rr, colRuleNewRating).Value)
-            ruleDelRating = NormalizeRuleValue(wsRules.Cells(rr, colRuleDelRating).Value)
-            groupValue = NormalizeRuleValue(wsRules.Cells(rr, colRuleGroup).Value)
+            ruleNewRating = NormalizeRuleValue(wsRules.Cells(rr, colRuleNewRating).value)
+            ruleDelRating = NormalizeRuleValue(wsRules.Cells(rr, colRuleDelRating).value)
+            groupValue = NormalizeRuleValue(wsRules.Cells(rr, colRuleGroup).value)
             If Len(groupValue) > 0 Then
                 If RuleMatches( _
                     resultNewRating, resultDelRating, _
@@ -653,7 +572,7 @@ Private Sub ApplyRulesColoringAndGroup( _
                 End If
             End If
         Next rr
-        wsResult.Cells(r, 14).Value = groupNumber
+        wsResult.Cells(r, 14).value = groupNumber
     Next r
 End Sub
 Private Sub SortResultByGroup( _
@@ -667,7 +586,7 @@ Private Sub SortResultByGroup( _
     With ws.Sort
         .SortFields.Clear
         .SortFields.Add _
-            Key:=keyRange, _
+            key:=keyRange, _
             SortOn:=xlSortOnValues, _
             Order:=xlAscending, _
             DataOption:=xlSortNormal
@@ -700,17 +619,17 @@ Private Sub CalculateReculcUsed2( _
     Dim foundCol As Variant
     Dim percent As Double
     Set wsModel = ThisWorkbook.Worksheets("limit_model")
-    wsResult.Cells(1, 14).Value = "Reculc Used2"
+    wsResult.Cells(1, 14).value = "Reculc Used2"
     For r = RESULT_START_ROW To lastDataRow
         wsResult.Cells(r, 14).ClearContents
-        delRating = wsResult.Cells(r, 6).Value
+        delRating = wsResult.Cells(r, 6).value
         If Not IsError(delRating) Then
             If IsNumeric(delRating) Then
                 If CDbl(delRating) < 0 Then
-                    rating = wsResult.Cells(r, 4).Value
-                    newRating = wsResult.Cells(r, 5).Value
-                    used2 = wsResult.Cells(r, 10).Value
-                    industry = NormalizeRuleValue(wsResult.Cells(r, 13).Value)
+                    rating = wsResult.Cells(r, 4).value
+                    newRating = wsResult.Cells(r, 5).value
+                    used2 = wsResult.Cells(r, 10).value
+                    industry = NormalizeRuleValue(wsResult.Cells(r, 13).value)
                     Select Case industry
                         Case "Облигации Субъектов РФ"
                             Set ratingRange = wsModel.Range("AG3:AG20")
@@ -730,7 +649,7 @@ Private Sub CalculateReculcUsed2( _
                         foundCol = FindMatrixPosition(newRatingRange, newRating)
                         If Not IsError(foundRow) And Not IsError(foundCol) Then
                             percentValue = matrixRange.Cells( _
-                                CLng(foundRow), CLng(foundCol)).Value
+                                CLng(foundRow), CLng(foundCol)).value
                             If Not IsError(percentValue) Then
                                 If IsNumeric(percentValue) Then
                                     percent = CDbl(percentValue)
@@ -738,7 +657,7 @@ Private Sub CalculateReculcUsed2( _
                                         percent = percent / 100
                                     End If
                                     If percent > 0 And percent <= 1 Then
-                                        wsResult.Cells(r, 14).Value = CDbl(used2) / percent
+                                        wsResult.Cells(r, 14).value = CDbl(used2) / percent
                                     End If
                                 End If
                             End If
@@ -774,17 +693,17 @@ Private Sub CalculateReculcUsed1( _
     Dim foundCol As Variant
     Dim percent As Double
     Set wsModel = ThisWorkbook.Worksheets("limit_model")
-    wsResult.Cells(1, 15).Value = "Reculc Used1"
+    wsResult.Cells(1, 15).value = "Reculc Used1"
     For r = RESULT_START_ROW To lastDataRow
         wsResult.Cells(r, 15).ClearContents
-        delRating = wsResult.Cells(r, 6).Value
+        delRating = wsResult.Cells(r, 6).value
         If Not IsError(delRating) Then
             If IsNumeric(delRating) Then
                 If CDbl(delRating) < 0 Then
-                    rating = wsResult.Cells(r, 4).Value
-                    newRating = wsResult.Cells(r, 5).Value
-                    used1Value = wsResult.Cells(r, 8).Value
-                    industry = NormalizeRuleValue(wsResult.Cells(r, 13).Value)
+                    rating = wsResult.Cells(r, 4).value
+                    newRating = wsResult.Cells(r, 5).value
+                    used1Value = wsResult.Cells(r, 8).value
+                    industry = NormalizeRuleValue(wsResult.Cells(r, 13).value)
                     Select Case industry
                         Case "Облигации Субъектов РФ"
                             Set ratingRange = wsModel.Range("BT4:BT17")
@@ -804,7 +723,7 @@ Private Sub CalculateReculcUsed1( _
                         foundCol = FindMatrixPosition(newRatingRange, newRating)
                         If Not IsError(foundRow) And Not IsError(foundCol) Then
                             percentValue = matrixRange.Cells( _
-                                CLng(foundRow), CLng(foundCol)).Value
+                                CLng(foundRow), CLng(foundCol)).value
                             If Not IsError(percentValue) Then
                                 If IsNumeric(percentValue) Then
                                     percent = CDbl(percentValue)
@@ -812,7 +731,7 @@ Private Sub CalculateReculcUsed1( _
                                         percent = percent / 100
                                     End If
                                     If percent > 0 And percent <= 1 Then
-                                        wsResult.Cells(r, 15).Value = CDbl(used1Value) / percent
+                                        wsResult.Cells(r, 15).value = CDbl(used1Value) / percent
                                     End If
                                 End If
                             End If
@@ -834,9 +753,9 @@ Private Function FindMatrixPosition( _
     FindMatrixPosition = CVErr(xlErrNA)
     If IsError(searchValue) Or IsEmpty(searchValue) Then Exit Function
     For Each cell In searchRange.Cells
-        If Not IsError(cell.Value) Then
+        If Not IsError(cell.value) Then
             If StrComp( _
-                NormalizeRuleValue(cell.Value), _
+                NormalizeRuleValue(cell.value), _
                 NormalizeRuleValue(searchValue), _
                 vbTextCompare) = 0 Then
                 If searchRange.Rows.Count = 1 Then
@@ -1008,17 +927,17 @@ Private Sub LoadCredDictionary( _
     End If
     lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
     For r = 2 To lastRow
-        issuer = Trim$(SafeString(ws.Cells(r, colIssuer).Value))
+        issuer = Trim$(SafeString(ws.Cells(r, colIssuer).value))
         If Len(issuer) > 0 Then
-            industry = Trim$(SafeString(ws.Cells(r, colIndustry).Value))
+            industry = Trim$(SafeString(ws.Cells(r, colIndustry).value))
             If Len(industry) > 0 Then
                 If Not dictLimit.Exists(issuer) Then
-                    limitValue = ws.Cells(r, colLimit).Value
+                    limitValue = ws.Cells(r, colLimit).value
                     If IsError(limitValue) Then limitValue = ""
                     dictLimit.Add issuer, limitValue
                 End If
                 If Not dictUsed.Exists(issuer) Then
-                    usedValue = ws.Cells(r, colUsed).Value
+                    usedValue = ws.Cells(r, colUsed).value
                     If IsError(usedValue) Then usedValue = ""
                     dictUsed.Add issuer, usedValue
                 End If
@@ -1062,15 +981,14 @@ Private Sub LoadINNWorkbook()
     End If
     lastRow = ws.Cells(ws.Rows.Count, colIssuerId).End(xlUp).Row
     For r = 2 To lastRow
-        issuerId = Trim$(SafeString(ws.Cells(r, colIssuerId).Value))
+        issuerId = Trim$(SafeString(ws.Cells(r, colIssuerId).value))
         If Len(issuerId) > 0 Then
-            inn = NormalizeINN(ws.Cells(r, colINN).Value)
+            inn = NormalizeINN(ws.Cells(r, colINN).value)
             If Not DictINN.Exists(issuerId) Then
                 DictINN.Add issuerId, inn
             End If
         End If
     Next r
-    Debug.Print "Загружено связей issuerId - ИНН: " & DictINN.Count
 End Sub
 ' ============================================================
 ' ЗАГРУЗКА VKR
@@ -1104,15 +1022,14 @@ Private Sub LoadVKRWorkbook(ByVal filePath As String)
     End If
     lastRow = ws.Cells(ws.Rows.Count, colINN).End(xlUp).Row
     For r = 2 To lastRow
-        inn = NormalizeINN(ws.Cells(r, colINN).Value)
+        inn = NormalizeINN(ws.Cells(r, colINN).value)
         If Len(inn) > 0 Then
-            vkr = SafeString(ws.Cells(r, colVKR).Value)
+            vkr = SafeString(ws.Cells(r, colVKR).value)
             If Not DictVKR.Exists(inn) Then
                 DictVKR.Add inn, vkr
             End If
         End If
     Next r
-    Debug.Print "Загружено рейтингов VKR: " & DictVKR.Count
 End Sub
 Private Function NormalizeINN(ByVal value As Variant) As String
     Dim s As String
@@ -1172,7 +1089,7 @@ Private Function GetHeaderColumn( _
     wanted = UCase$(Trim$(headerName))
     lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
     For c = 1 To lastCol
-        current = UCase$(Trim$(SafeString(ws.Cells(1, c).Value)))
+        current = UCase$(Trim$(SafeString(ws.Cells(1, c).value)))
         If current = wanted Then
             GetHeaderColumn = c
             Exit Function
