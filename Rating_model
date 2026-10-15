@@ -1,4 +1,3 @@
-
 Option Explicit
 Private Const INITIAL_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers"
 Private Const INN_ID_FILE As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\ИНН_id.xlsx"
@@ -357,15 +356,17 @@ Private Function CalculateNegativeCLCONChange( _
     ByVal targetLimit As Variant) As Variant
     Dim originalValue As Double
     Dim targetValue As Double
-    ' Change показывает только снижение относительно исходного лимита
-    ' из листа CLCON.
-    ' Например: 25% -> 15% = -10 процентных пунктов;
-    ' 10% -> 15% = пусто.
+    Dim changeValue As Double
+    ' По умолчанию изменение отсутствует.
     CalculateNegativeCLCONChange = ""
+    ' Проверяем исходный и расчётный лимиты.
     If Not TryGetPercentValue(originalLimit, originalValue) Then Exit Function
     If Not TryGetPercentValue(targetLimit, targetValue) Then Exit Function
-    If targetValue < originalValue - 0.000001 Then
-        CalculateNegativeCLCONChange = targetValue - originalValue
+    ' Рассчитываем изменение в процентных пунктах.
+    changeValue = targetValue - originalValue
+    ' Записываем только снижение лимита.
+    If changeValue < -0.000001 Then
+        CalculateNegativeCLCONChange = changeValue
     End If
 End Function
 Private Function TryGetRatingNumber( _
