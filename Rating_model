@@ -1,7 +1,8 @@
+
 Option Explicit
 Private Const INITIAL_FOLDER As String = "\\am.ru\am_commons\App\Zeus\Issuers"
 Private Const INN_ID_FILE As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\ИНН_id.xlsx"
-Private Const VKR_FOLDER As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\Файлы рейтинов"
+Private Const VKR_FOLDER As String = "V:\Commons.Risks\RiskReporting\Migration\Файлы рейтинов"
 Private Const RESULT_SHEET As String = "Sheet1"
 Private Const RULES_SHEET As String = "rules"
 Private Const RESULT_START_ROW As Long = 2
@@ -38,14 +39,18 @@ Public Sub BuildIssuerTable()
     Dim issuer As String
     Dim code As String
     Dim rating As String
+    Dim newRating As String
     Dim industry As String
     Dim inn As String
-    Dim newRating As String
-    Dim delRating As Variant
     Dim key As String
     Dim category As String
+    Dim delRating As Variant
     Dim calculatedCLCON1 As Variant
     Dim calculatedCLCON2 As Variant
+    Dim clcon1Limit As Variant
+    Dim clcon2Limit As Variant
+    Dim clcon1Change As Variant
+    Dim clcon2Change As Variant
     Dim errText As String
     Dim oldScreenUpdating As Boolean
     Dim oldEnableEvents As Boolean
@@ -64,7 +69,7 @@ Public Sub BuildIssuerTable()
     Debug.Print "BUILD ISSUER TABLE: START"
     Debug.Print "Время запуска: " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
     Debug.Print "Книга с макросом: " & ThisWorkbook.FullName
-    Debug.Print "Исходные CLCON1/CLCON2 не используются."
+    Debug.Print "Исходный лист CLCON не используется."
     Debug.Print String$(100, "=")
     ' --------------------------------------------------------
     ' ЛИСТ РЕЗУЛЬТАТА
@@ -96,7 +101,7 @@ Public Sub BuildIssuerTable()
     RemoveFiltersFromWorkbook SourceWB
     ValidateSourceWorkbook SourceWB
     ' --------------------------------------------------------
-    ' СЛОВАРИ CLCRED1 И CLCRED2
+    ' ЗАГРУЗКА CLCRED1 И CLCRED2
     ' CLCON НЕ ЗАГРУЖАЕТСЯ
     ' --------------------------------------------------------
     Set DictCRED1 = CreateObject("Scripting.Dictionary")
@@ -111,7 +116,7 @@ Public Sub BuildIssuerTable()
     LoadCredDictionary SourceWB.Worksheets("CLCRED2"), DictCRED2, DictUsed2
     Debug.Print "Загружено записей CLCRED1: " & DictCRED1.Count
     Debug.Print "Загружено записей CLCRED2: " & DictCRED2.Count
-    Debug.Print "Загрузка исходных CLCON1/CLCON2 отключена."
+    Debug.Print "Исходные CLCON1/CLCON2 не загружаются."
     ' --------------------------------------------------------
     ' ЗАГРУЗКА КАТЕГОРИЙ
     ' --------------------------------------------------------
@@ -140,7 +145,7 @@ Public Sub BuildIssuerTable()
     End With
     LoadVKRWorkbook vkrFilePath
     ' --------------------------------------------------------
-    ' ПОИСК СТОЛБЦОВ В CLCRED2
+    ' ПОИСК СТОЛБЦОВ CLCRED2
     ' --------------------------------------------------------
     Set wsBase = SourceWB.Worksheets("CLCRED2")
     colIssuer = GetHeaderColumn(wsBase, "Issuer")
@@ -188,7 +193,6 @@ Public Sub BuildIssuerTable()
     Debug.Print String$(100, "-")
     Debug.Print "НАЧАЛО ОБРАБОТКИ ЭМИТЕНТОВ"
     Debug.Print "Строк исходного листа: " & lastRow
-    Debug.Print "Исходные CLCON1/CLCON2 не используются."
     Debug.Print String$(100, "-")
     ' ========================================================
     ' ОБРАБОТКА ЭМИТЕНТОВ
@@ -251,8 +255,6 @@ Public Sub BuildIssuerTable()
             End If
             ' ------------------------------------------------
             ' КАТЕГОРИЯ
-            ' Значение берётся из Contrparty_Category.
-            ' CLCON из исходного файла не читается.
             ' ------------------------------------------------
             key = NormalizeCode(code)
             category = ""
@@ -261,48 +263,84 @@ Public Sub BuildIssuerTable()
             End If
             wsResult.Cells(outputRow, 18).Value = category
             ' ------------------------------------------------
-            ' РАСЧЁТ CLCON1 И CLCON2
-            ' Только по рейтингу и категории.
-            ' Исходные лимиты не используются.
+            ' CLCON ДЛЯ ИСХОДНОГО LIMIT
+            '
+            ' Расчёт выполняется по Rating.
+            ' Специальное правило применяется к этому рейтингу
+            ' отдельно, а не к паре Rating/New Rating.
             ' ------------------------------------------------
-            ' Приоритетное правило:
-            ' если Rating < 11 ИЛИ New Rating < 11,
-            ' CLCON1 = 10%, CLCON2 = 15%.
-            ' Это правило имеет приоритет над категорией.
-            If (IsNumeric(rating) And Val(rating) < 11) Or _
-               (IsNumeric(newRating) And Val(newRating) < 11) Then
+            If TryGetRatingNumber(rating, _
+                                  DummyRatingNumber()) Then
+                ' Расчёт выполняется ниже через функцию.
+            End If
+            If IsRatingBelow11(rating) Then
+                clcon1Limit = 0.1
+                clcon2Limit = 0.15
+            Else
+                clcon1Limit = CalculateCLCON1ByCategory( _
+                    "", rating, category)
+                clcon2Limit = CalculateCLCON2ByCategory( _
+                    rating, category)
+            End If
+            ' ------------------------------------------------
+            ' CLCON ДЛЯ NEW LIMIT
+            '
+            ' Расчёт выполняется по New Rating.
+            ' ------------------------------------------------
+            If IsRatingBelow11(newRating) Then
                 calculatedCLCON1 = 0.1
                 calculatedCLCON2 = 0.15
             Else
                 calculatedCLCON1 = CalculateCLCON1ByCategory( _
-                    "", rating, category)
+                    "", newRating, category)
                 calculatedCLCON2 = CalculateCLCON2ByCategory( _
-                    rating, category)
+                    newRating, category)
             End If
+            ' K и L — расчётные CLCON для New Limit.
             wsResult.Cells(outputRow, 11).Value = calculatedCLCON1
             wsResult.Cells(outputRow, 12).Value = calculatedCLCON2
             ' ------------------------------------------------
-            ' CLCON1_CHANGE И CLCON2_CHANGE
-            '
-            ' Столбцы P и Q остаются пустыми, поскольку
-            ' исходные лимиты CLCON1/CLCON2 не загружаются.
+            ' CHANGE = NEW LIMIT - LIMIT
             ' ------------------------------------------------
-            wsResult.Cells(outputRow, 16).ClearContents
-            wsResult.Cells(outputRow, 17).ClearContents
+            clcon1Change = Empty
+            clcon2Change = Empty
+            If IsNumeric(clcon1Limit) And IsNumeric(calculatedCLCON1) Then
+                clcon1Change = CDbl(calculatedCLCON1) - CDbl(clcon1Limit)
+            End If
+            If IsNumeric(clcon2Limit) And IsNumeric(calculatedCLCON2) Then
+                clcon2Change = CDbl(calculatedCLCON2) - CDbl(clcon2Limit)
+            End If
+            If Not IsEmpty(clcon1Change) Then
+                wsResult.Cells(outputRow, 16).Value = clcon1Change
+            Else
+                wsResult.Cells(outputRow, 16).ClearContents
+            End If
+            If Not IsEmpty(clcon2Change) Then
+                wsResult.Cells(outputRow, 17).Value = clcon2Change
+            Else
+                wsResult.Cells(outputRow, 17).ClearContents
+            End If
+            ' ------------------------------------------------
+            ' ЛОГИРОВАНИЕ CLCON
+            ' ------------------------------------------------
             Debug.Print String$(100, "-")
             Debug.Print "CLCON LOG: " & issuer
             Debug.Print "SourceRow=" & r & _
                         " | ResultRow=" & outputRow
             Debug.Print "Code=" & code & _
                         " | Category=" & category
-            Debug.Print "Исходный CLCON1: НЕ ИСПОЛЬЗУЕТСЯ"
-            Debug.Print "Исходный CLCON2: НЕ ИСПОЛЬЗУЕТСЯ"
-            Debug.Print "Расчётный CLCON1: " & _
+            Debug.Print "CLCON1 от Limit: " & _
+                        FormatLogValue(clcon1Limit)
+            Debug.Print "CLCON2 от Limit: " & _
+                        FormatLogValue(clcon2Limit)
+            Debug.Print "CLCON1 от New Limit: " & _
                         FormatLogValue(calculatedCLCON1)
-            Debug.Print "Расчётный CLCON2: " & _
+            Debug.Print "CLCON2 от New Limit: " & _
                         FormatLogValue(calculatedCLCON2)
-            Debug.Print "CLCON1_Change: не рассчитывается"
-            Debug.Print "CLCON2_Change: не рассчитывается"
+            Debug.Print "CLCON1_Change: " & _
+                        FormatLogValue(clcon1Change)
+            Debug.Print "CLCON2_Change: " & _
+                        FormatLogValue(clcon2Change)
             Debug.Print String$(100, "-")
             ' ------------------------------------------------
             ' ОТРАСЛЬ
@@ -391,6 +429,16 @@ ErrorHandler:
     MsgBox errText, vbCritical, "Ошибка"
 End Sub
 ' ============================================================
+' ПРОВЕРКА РЕЙТИНГА НИЖЕ 11
+' ============================================================
+Private Function IsRatingBelow11(ByVal ratingValue As Variant) As Boolean
+    Dim ratingNumber As Double
+    IsRatingBelow11 = False
+    If TryGetRatingNumber(ratingValue, ratingNumber) Then
+        IsRatingBelow11 = (ratingNumber < 11)
+    End If
+End Function
+' ============================================================
 ' ЛОГИРОВАНИЕ
 ' ============================================================
 Private Function FormatLogValue(ByVal value As Variant) As String
@@ -409,7 +457,7 @@ Private Function FormatLogValue(ByVal value As Variant) As String
     End If
 End Function
 ' ============================================================
-' РАСЧЁТ ЛИМИТОВ CLCON
+' РАСЧЁТ CLCON1
 ' ============================================================
 Private Function CalculateCLCON1( _
     ByVal currentLimit As Variant, _
@@ -438,6 +486,9 @@ Private Function CalculateCLCON1ByCategory( _
                 currentLimit, ratingValue)
     End Select
 End Function
+' ============================================================
+' РАСЧЁТ CLCON2
+' ============================================================
 Private Function CalculateCLCON2( _
     ByVal ratingValue As Variant) As Variant
     Dim ratingNumber As Double
@@ -555,7 +606,7 @@ Private Sub ApplyRulesColoringAndGroup( _
     If lastDataRow < RESULT_START_ROW Then Exit Sub
     If Not SheetExists(ThisWorkbook, RULES_SHEET) Then
         Err.Raise vbObjectError + 1600, , _
-            "На рабочем листе не найден лист rules."
+            "На рабочей книге не найден лист rules."
     End If
     Set wsRules = ThisWorkbook.Worksheets(RULES_SHEET)
     colRuleNewRating = GetHeaderColumn(wsRules, "New Rating")
@@ -611,8 +662,6 @@ Private Sub SortResultByGroup( _
     Dim sortRange As Range
     Dim keyRange As Range
     If lastDataRow < RESULT_START_ROW Then Exit Sub
-    ' Столбец R включён в сортировку, чтобы Category
-    ' оставался в строке соответствующего эмитента.
     Set sortRange = ws.Range("B1:R" & lastDataRow)
     Set keyRange = ws.Range("N1:N" & lastDataRow)
     With ws.Sort
@@ -918,8 +967,7 @@ Private Sub ValidateSourceWorkbook(ByVal wb As Workbook)
         Err.Raise vbObjectError + 1102, , _
             "В файле отсутствует лист CLCRED2."
     End If
-    ' Лист CLCON больше не проверяется,
-    ' поскольку его данные не используются.
+    ' Лист CLCON не требуется и не проверяется.
 End Sub
 ' ============================================================
 ' ЗАГРУЗКА CLCRED1 И CLCRED2
