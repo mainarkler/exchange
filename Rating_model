@@ -172,8 +172,16 @@ Public Sub BuildIssuerTable()
             If DictCON1.Exists(key) Then con1Value = DictCON1(key)
             If DictCON2.Exists(key) Then con2Value = DictCON2(key)
             If DictCategory.Exists(key) Then category = DictCategory(key)
-            calculatedCLCON1 = CalculateCLCON1ByCategory(con1Value, rating, category)
-            calculatedCLCON2 = CalculateCLCON2ByCategory(rating, category)
+            If (IsNumeric(rating) And Val(rating) < 11) Or _
+               (IsNumeric(newRating) And Val(newRating) < 11) Then
+            
+                calculatedCLCON1 = 0.1
+                calculatedCLCON2 = 0.15
+            
+            Else
+                calculatedCLCON1 = CalculateCLCON1ByCategory(con1Value, rating, category)
+                calculatedCLCON2 = CalculateCLCON2ByCategory(rating, category)
+            End If
             wsResult.Cells(outputRow, 11).Value = calculatedCLCON1
             wsResult.Cells(outputRow, 12).Value = calculatedCLCON2
             wsResult.Cells(outputRow, 16).Value = CalculateNegativeCLCONChange(con1Value, calculatedCLCON1)
