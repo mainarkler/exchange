@@ -45,6 +45,8 @@ Public Sub BuildIssuerTable()
     Dim category As String
     Dim con1Value As Variant
     Dim con2Value As Variant
+    Dim calculatedCLCON1 As Variant
+    Dim calculatedCLCON2 As Variant
     Dim errText As String
     Dim oldScreenUpdating As Boolean
     Dim oldEnableEvents As Boolean
@@ -93,6 +95,7 @@ Public Sub BuildIssuerTable()
     LoadCredDictionary SourceWB.Worksheets("CLCRED1"), DictCRED1, DictUsed1
     LoadCredDictionary SourceWB.Worksheets("CLCRED2"), DictCRED2, DictUsed2
     LoadConDictionary SourceWB.Worksheets("CLCON"), DictCON1, DictCON2
+    If Not SheetExists(ThisWorkbook, "Contrparty_Category") Then Err.Raise vbObjectError + 1700, , "В книге с макросом не найден лист Contrparty_Category."
     LoadCategoryDictionary ThisWorkbook.Worksheets("Contrparty_Category")
     LoadINNWorkbook
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
@@ -162,17 +165,19 @@ Public Sub BuildIssuerTable()
             If DictUsed1.Exists(key) Then wsResult.Cells(outputRow, 8).Value = DictUsed1(key)
             If DictCRED2.Exists(key) Then wsResult.Cells(outputRow, 9).Value = DictCRED2(key)
             If DictUsed2.Exists(key) Then wsResult.Cells(outputRow, 10).Value = DictUsed2(key)
-            key = Trim$(code)
+            key = NormalizeCode(code)
             con1Value = ""
             con2Value = ""
             category = ""
             If DictCON1.Exists(key) Then con1Value = DictCON1(key)
             If DictCON2.Exists(key) Then con2Value = DictCON2(key)
             If DictCategory.Exists(key) Then category = DictCategory(key)
-            wsResult.Cells(outputRow, 11).Value = CalculateCLCON1(con1Value, rating)
-            wsResult.Cells(outputRow, 12).Value = CalculateCLCON2(rating)
-            wsResult.Cells(outputRow, 16).Value = CalculateCategoryCLCONChange(con1Value, category, True, newRating)
-            wsResult.Cells(outputRow, 17).Value = CalculateCategoryCLCONChange(con2Value, category, False, newRating)
+            calculatedCLCON1 = CalculateCLCON1ByCategory(con1Value, rating, category)
+            calculatedCLCON2 = CalculateCLCON2ByCategory(rating, category)
+            wsResult.Cells(outputRow, 11).Value = calculatedCLCON1
+            wsResult.Cells(outputRow, 12).Value = calculatedCLCON2
+            wsResult.Cells(outputRow, 16).Value = CalculateNegativeCLCONChange(con1Value, calculatedCLCON1)
+            wsResult.Cells(outputRow, 17).Value = CalculateNegativeCLCONChange(con2Value, calculatedCLCON2)
             wsResult.Cells(outputRow, 13).Value = industry
             outputRow = outputRow + 1
         End If
@@ -241,11 +246,9 @@ ErrorHandler:
     MsgBox errText, vbCritical, "Ошибка"
 End Sub
 Private Function CalculateCLCON1(ByVal currentLimit As Variant, ByVal ratingValue As Variant) As Variant
-    Dim limitPercent As Double
     Dim ratingNumber As Double
-    CalculateCLCON1 = currentLimit
+    CalculateCLCON1 = ""
     If Not TryGetRatingNumber(ratingValue, ratingNumber) Then Exit Function
-    If Not TryGetPercentValue(currentLimit, limitPercent) Then Exit Function
     Select Case ratingNumber
         Case Is <= 12
             CalculateCLCON1 = 0.1
@@ -253,6 +256,14 @@ Private Function CalculateCLCON1(ByVal currentLimit As Variant, ByVal ratingValu
             CalculateCLCON1 = 0.05
         Case Is >= 15
             CalculateCLCON1 = 0
+    End Select
+End Function
+Private Function CalculateCLCON1ByCategory(ByVal currentLimit As Variant, ByVal ratingValue As Variant, ByVal category As String) As Variant
+    Select Case NormalizeCategory(category)
+        Case "1", "2"
+            CalculateCLCON1ByCategory = 0.15
+        Case Else
+            CalculateCLCON1ByCategory = CalculateCLCON1(currentLimit, ratingValue)
     End Select
 End Function
 Private Function CalculateCLCON2(ByVal ratingValue As Variant) As Variant
@@ -270,28 +281,20 @@ Private Function CalculateCLCON2(ByVal ratingValue As Variant) As Variant
             CalculateCLCON2 = 0
     End Select
 End Function
-Private Function CalculateCategoryCLCONChange(ByVal currentLimit As Variant, ByVal category As String, ByVal isCLCON1 As Boolean, ByVal ratingValue As Variant) As Variant
-    Dim targetLimit As Double
-    Dim normalizedCategory As String
-    normalizedCategory = Trim$(Replace(category, Chr(160), " "))
-    Select Case normalizedCategory
+Private Function CalculateCLCON2ByCategory(ByVal ratingValue As Variant, ByVal category As String) As Variant
+    Select Case NormalizeCategory(category)
         Case "1"
-            targetLimit = 0.15
-            CalculateCategoryCLCONChange = CalculateNegativeCLCONChange(currentLimit, targetLimit)
+            CalculateCLCON2ByCategory = 0.25
         Case "2"
-            If isCLCON1 Then
-                targetLimit = 0.25
-            Else
-                targetLimit = 0.15
-            End If
-            CalculateCategoryCLCONChange = CalculateNegativeCLCONChange(currentLimit, targetLimit)
+            CalculateCLCON2ByCategory = 0.2
         Case Else
-            If isCLCON1 Then
-                CalculateCategoryCLCONChange = CalculateNegativeCLCONChange(currentLimit, CalculateCLCON1(currentLimit, ratingValue))
-            Else
-                CalculateCategoryCLCONChange = CalculateNegativeCLCONChange(currentLimit, CalculateCLCON2(ratingValue))
-            End If
+            CalculateCLCON2ByCategory = CalculateCLCON2(ratingValue)
     End Select
+End Function
+Private Function NormalizeCategory(ByVal value As Variant) As String
+    Dim s As String
+    s = Trim$(Replace(SafeString(value), Chr(160), " "))
+    NormalizeCategory = s
 End Function
 Private Function CalculateNegativeCLCONChange(ByVal currentLimit As Variant, ByVal calculatedLimit As Variant) As Variant
     Dim originalValue As Double
@@ -339,13 +342,38 @@ Private Sub LoadCategoryDictionary(ByVal ws As Worksheet)
     DictCategory.CompareMode = vbTextCompare
     lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
     For r = 2 To lastRow
-        issuerId = Trim$(Replace(SafeString(ws.Cells(r, 1).Value), Chr(160), " "))
-        category = Trim$(Replace(SafeString(ws.Cells(r, 3).Value), Chr(160), " "))
+        issuerId = NormalizeCode(ws.Cells(r, 1).Value)
+        category = NormalizeCategory(ws.Cells(r, 3).Value)
         If Len(issuerId) > 0 Then
-            If Not DictCategory.Exists(issuerId) Then DictCategory.Add issuerId, category
+            If Not DictCategory.Exists(issuerId) Then
+                DictCategory.Add issuerId, category
+            ElseIf Len(category) > 0 Then
+                If Len(Trim$(SafeString(DictCategory(issuerId)))) = 0 Then DictCategory(issuerId) = category
+            End If
         End If
     Next r
 End Sub
+Private Function NormalizeCode(ByVal value As Variant) As String
+    Dim s As String
+    If IsError(value) Or IsEmpty(value) Or IsNull(value) Then
+        NormalizeCode = ""
+        Exit Function
+    End If
+    s = SafeString(value)
+    s = Replace(s, Chr(160), "")
+    s = Replace(s, " ", "")
+    s = Trim$(s)
+    If Len(s) = 0 Then
+        NormalizeCode = ""
+        Exit Function
+    End If
+    If IsNumeric(s) And Len(s) < 16 Then
+        On Error Resume Next
+        s = CStr(CDec(s))
+        On Error GoTo 0
+    End If
+    NormalizeCode = s
+End Function
 Private Sub ApplyRulesColoringAndGroup(ByVal wsResult As Worksheet, ByVal lastDataRow As Long)
     Dim wsRules As Worksheet
     Dim colRuleNewRating As Long
@@ -696,7 +724,7 @@ Private Sub LoadConDictionary(ByVal ws As Worksheet, ByVal dict1 As Object, ByVa
     If colLimit = 0 Then Err.Raise vbObjectError + 1303, , "На листе CLCON не найден столбец Limit."
     lastRow = ws.Cells(ws.Rows.Count, colCode).End(xlUp).Row
     For r = 2 To lastRow
-        code = Trim$(SafeString(ws.Cells(r, colCode).Value))
+        code = NormalizeCode(ws.Cells(r, colCode).Value)
         portfolio = UCase$(Trim$(SafeString(ws.Cells(r, colPortfolio).Value)))
         If Len(code) > 0 Then
             limitValue = ws.Cells(r, colLimit).Value
