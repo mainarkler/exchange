@@ -15,8 +15,6 @@ Private VKRWasAlreadyOpen As Boolean
 Private DictINN As Object
 Private DictCRED1 As Object
 Private DictCRED2 As Object
-Private DictCON1 As Object
-Private DictCON2 As Object
 Private DictVKR As Object
 Private DictUsed1 As Object
 Private DictUsed2 As Object
@@ -46,12 +44,8 @@ Public Sub BuildIssuerTable()
     Dim delRating As Variant
     Dim key As String
     Dim category As String
-    Dim con1Value As Variant
-    Dim con2Value As Variant
     Dim calculatedCLCON1 As Variant
     Dim calculatedCLCON2 As Variant
-    Dim changeCLCON1 As Variant
-    Dim changeCLCON2 As Variant
     Dim errText As String
     Dim oldScreenUpdating As Boolean
     Dim oldEnableEvents As Boolean
@@ -70,12 +64,19 @@ Public Sub BuildIssuerTable()
     Debug.Print "BUILD ISSUER TABLE: START"
     Debug.Print "Время запуска: " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
     Debug.Print "Книга с макросом: " & ThisWorkbook.FullName
+    Debug.Print "Исходные CLCON1/CLCON2 не используются."
     Debug.Print String$(100, "=")
+    ' --------------------------------------------------------
+    ' ЛИСТ РЕЗУЛЬТАТА
+    ' --------------------------------------------------------
     Set wsResult = ThisWorkbook.Worksheets(RESULT_SHEET)
     With wsResult
         If .AutoFilterMode Then .AutoFilterMode = False
         .Cells.Clear
     End With
+    ' --------------------------------------------------------
+    ' ВЫБОР ОСНОВНОГО ФАЙЛА
+    ' --------------------------------------------------------
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
         .Title = "Выберите основной файл"
@@ -94,32 +95,39 @@ Public Sub BuildIssuerTable()
     Debug.Print "Основной файл: " & SourceWB.FullName
     RemoveFiltersFromWorkbook SourceWB
     ValidateSourceWorkbook SourceWB
+    ' --------------------------------------------------------
+    ' СЛОВАРИ CLCRED1 И CLCRED2
+    ' CLCON НЕ ЗАГРУЖАЕТСЯ
+    ' --------------------------------------------------------
     Set DictCRED1 = CreateObject("Scripting.Dictionary")
     Set DictCRED2 = CreateObject("Scripting.Dictionary")
-    Set DictCON1 = CreateObject("Scripting.Dictionary")
-    Set DictCON2 = CreateObject("Scripting.Dictionary")
     Set DictUsed1 = CreateObject("Scripting.Dictionary")
     Set DictUsed2 = CreateObject("Scripting.Dictionary")
     DictCRED1.CompareMode = vbTextCompare
     DictCRED2.CompareMode = vbTextCompare
-    DictCON1.CompareMode = vbTextCompare
-    DictCON2.CompareMode = vbTextCompare
     DictUsed1.CompareMode = vbTextCompare
     DictUsed2.CompareMode = vbTextCompare
     LoadCredDictionary SourceWB.Worksheets("CLCRED1"), DictCRED1, DictUsed1
     LoadCredDictionary SourceWB.Worksheets("CLCRED2"), DictCRED2, DictUsed2
-    LoadConDictionary SourceWB.Worksheets("CLCON"), DictCON1, DictCON2
     Debug.Print "Загружено записей CLCRED1: " & DictCRED1.Count
     Debug.Print "Загружено записей CLCRED2: " & DictCRED2.Count
-    Debug.Print "Загружено записей CLCON, портфель 1: " & DictCON1.Count
-    Debug.Print "Загружено записей CLCON, портфель 2: " & DictCON2.Count
+    Debug.Print "Загрузка исходных CLCON1/CLCON2 отключена."
+    ' --------------------------------------------------------
+    ' ЗАГРУЗКА КАТЕГОРИЙ
+    ' --------------------------------------------------------
     If Not SheetExists(ThisWorkbook, "Contrparty_Category") Then
         Err.Raise vbObjectError + 1700, , _
             "В книге с макросом не найден лист Contrparty_Category."
     End If
     LoadCategoryDictionary ThisWorkbook.Worksheets("Contrparty_Category")
     Debug.Print "Загружено категорий: " & DictCategory.Count
+    ' --------------------------------------------------------
+    ' ЗАГРУЗКА ИНН
+    ' --------------------------------------------------------
     LoadINNWorkbook
+    ' --------------------------------------------------------
+    ' ВЫБОР ФАЙЛА VKR
+    ' --------------------------------------------------------
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
         .Title = "Выберите файл с рейтингами VKR"
@@ -131,6 +139,9 @@ Public Sub BuildIssuerTable()
         vkrFilePath = .SelectedItems(1)
     End With
     LoadVKRWorkbook vkrFilePath
+    ' --------------------------------------------------------
+    ' ПОИСК СТОЛБЦОВ В CLCRED2
+    ' --------------------------------------------------------
     Set wsBase = SourceWB.Worksheets("CLCRED2")
     colIssuer = GetHeaderColumn(wsBase, "Issuer")
     colCode = GetHeaderColumn(wsBase, "Code")
@@ -177,8 +188,11 @@ Public Sub BuildIssuerTable()
     Debug.Print String$(100, "-")
     Debug.Print "НАЧАЛО ОБРАБОТКИ ЭМИТЕНТОВ"
     Debug.Print "Строк исходного листа: " & lastRow
-    Debug.Print "Формат лога: исходный лимит / расчётный лимит / изменение / результат / причина"
+    Debug.Print "Исходные CLCON1/CLCON2 не используются."
     Debug.Print String$(100, "-")
+    ' ========================================================
+    ' ОБРАБОТКА ЭМИТЕНТОВ
+    ' ========================================================
     For r = 2 To lastRow
         issuer = Trim$(SafeString(wsBase.Cells(r, colIssuer).Value))
         industry = Trim$(SafeString(wsBase.Cells(r, colIndustry).Value))
@@ -189,7 +203,11 @@ Public Sub BuildIssuerTable()
             Else
                 rating = ""
             End If
+            ' ------------------------------------------------
+            ' ПОИСК НОВОГО РЕЙТИНГА VKR
+            ' ------------------------------------------------
             newRating = ""
+            inn = ""
             If DictINN.Exists(code) Then
                 inn = Trim$(SafeString(DictINN(code)))
                 If Len(inn) > 0 Then
@@ -207,11 +225,17 @@ Public Sub BuildIssuerTable()
                 GoTo NextRow
             End If
             delRating = CalculateDelRating(rating, newRating)
+            ' ------------------------------------------------
+            ' ОСНОВНЫЕ ДАННЫЕ ЭМИТЕНТА
+            ' ------------------------------------------------
             wsResult.Cells(outputRow, 2).Value = issuer
             wsResult.Cells(outputRow, 3).Value = code
             wsResult.Cells(outputRow, 4).Value = rating
             wsResult.Cells(outputRow, 5).Value = newRating
             wsResult.Cells(outputRow, 6).Value = delRating
+            ' ------------------------------------------------
+            ' ДАННЫЕ CLCRED1 И CLCRED2
+            ' ------------------------------------------------
             key = Trim$(issuer)
             If DictCRED1.Exists(key) Then
                 wsResult.Cells(outputRow, 7).Value = DictCRED1(key)
@@ -226,30 +250,32 @@ Public Sub BuildIssuerTable()
                 wsResult.Cells(outputRow, 10).Value = DictUsed2(key)
             End If
             ' ------------------------------------------------
-            ' ИСХОДНЫЕ ЛИМИТЫ И КАТЕГОРИЯ
+            ' КАТЕГОРИЯ
+            ' Значение берётся из Contrparty_Category.
+            ' CLCON из исходного файла не читается.
             ' ------------------------------------------------
             key = NormalizeCode(code)
-            con1Value = ""
-            con2Value = ""
             category = ""
-            If DictCON1.Exists(key) Then con1Value = DictCON1(key)
-            If DictCON2.Exists(key) Then con2Value = DictCON2(key)
-            If DictCategory.Exists(key) Then category = DictCategory(key)
+            If DictCategory.Exists(key) Then
+                category = DictCategory(key)
+            End If
             wsResult.Cells(outputRow, 18).Value = category
             ' ------------------------------------------------
             ' РАСЧЁТ CLCON1 И CLCON2
+            ' Только по рейтингу и категории.
+            ' Исходные лимиты не используются.
             ' ------------------------------------------------
             ' Приоритетное правило:
             ' если Rating < 11 ИЛИ New Rating < 11,
             ' CLCON1 = 10%, CLCON2 = 15%.
-            ' Правило имеет приоритет над категорией.
+            ' Это правило имеет приоритет над категорией.
             If (IsNumeric(rating) And Val(rating) < 11) Or _
                (IsNumeric(newRating) And Val(newRating) < 11) Then
                 calculatedCLCON1 = 0.1
                 calculatedCLCON2 = 0.15
             Else
                 calculatedCLCON1 = CalculateCLCON1ByCategory( _
-                    con1Value, rating, category)
+                    "", rating, category)
                 calculatedCLCON2 = CalculateCLCON2ByCategory( _
                     rating, category)
             End If
@@ -257,41 +283,38 @@ Public Sub BuildIssuerTable()
             wsResult.Cells(outputRow, 12).Value = calculatedCLCON2
             ' ------------------------------------------------
             ' CLCON1_CHANGE И CLCON2_CHANGE
-            ' С РАСШИРЕННЫМ ЛОГИРОВАНИЕМ
+            '
+            ' Столбцы P и Q остаются пустыми, поскольку
+            ' исходные лимиты CLCON1/CLCON2 не загружаются.
             ' ------------------------------------------------
-            changeCLCON1 = CalculateNegativeCLCONChange( _
-                con1Value, calculatedCLCON1)
-            changeCLCON2 = CalculateNegativeCLCONChange( _
-                con2Value, calculatedCLCON2)
-            wsResult.Cells(outputRow, 16).Value = changeCLCON1
-            wsResult.Cells(outputRow, 17).Value = changeCLCON2
-            ' Лог CLCON1_Change: столбец P.
-            LogCLCONChange _
-                "CLCON1_Change", _
-                r, _
-                outputRow, _
-                issuer, _
-                code, _
-                category, _
-                con1Value, _
-                calculatedCLCON1, _
-                changeCLCON1
-            ' Лог CLCON2_Change: столбец Q.
-            LogCLCONChange _
-                "CLCON2_Change", _
-                r, _
-                outputRow, _
-                issuer, _
-                code, _
-                category, _
-                con2Value, _
-                calculatedCLCON2, _
-                changeCLCON2
+            wsResult.Cells(outputRow, 16).ClearContents
+            wsResult.Cells(outputRow, 17).ClearContents
+            Debug.Print String$(100, "-")
+            Debug.Print "CLCON LOG: " & issuer
+            Debug.Print "SourceRow=" & r & _
+                        " | ResultRow=" & outputRow
+            Debug.Print "Code=" & code & _
+                        " | Category=" & category
+            Debug.Print "Исходный CLCON1: НЕ ИСПОЛЬЗУЕТСЯ"
+            Debug.Print "Исходный CLCON2: НЕ ИСПОЛЬЗУЕТСЯ"
+            Debug.Print "Расчётный CLCON1: " & _
+                        FormatLogValue(calculatedCLCON1)
+            Debug.Print "Расчётный CLCON2: " & _
+                        FormatLogValue(calculatedCLCON2)
+            Debug.Print "CLCON1_Change: не рассчитывается"
+            Debug.Print "CLCON2_Change: не рассчитывается"
+            Debug.Print String$(100, "-")
+            ' ------------------------------------------------
+            ' ОТРАСЛЬ
+            ' ------------------------------------------------
             wsResult.Cells(outputRow, 13).Value = industry
             outputRow = outputRow + 1
         End If
 NextRow:
     Next r
+    ' ========================================================
+    ' ЗАВЕРШЕНИЕ ОБРАБОТКИ
+    ' ========================================================
     Debug.Print String$(100, "-")
     Debug.Print "ОБРАБОТКА ЭМИТЕНТОВ ЗАВЕРШЕНА"
     Debug.Print "Количество записанных строк: " & _
@@ -300,10 +323,12 @@ NextRow:
     If outputRow > RESULT_START_ROW Then
         ApplyRulesColoringAndGroup wsResult, outputRow - 1
         SortResultByGroup wsResult, outputRow - 1
-        ' Логика и диапазоны limit_model не изменены.
         CalculateReculcUsed2 wsResult, outputRow - 1
         CalculateReculcUsed1 wsResult, outputRow - 1
     End If
+    ' --------------------------------------------------------
+    ' ФОРМАТИРОВАНИЕ РЕЗУЛЬТАТА
+    ' --------------------------------------------------------
     wsResult.Range("B1:R1").Font.Bold = True
     wsResult.Range("G2:G" & wsResult.Rows.Count).NumberFormat = "#,##0"
     wsResult.Range("I2:I" & wsResult.Rows.Count).NumberFormat = "#,##0"
@@ -324,8 +349,6 @@ CleanExit:
     Set DictINN = Nothing
     Set DictCRED1 = Nothing
     Set DictCRED2 = Nothing
-    Set DictCON1 = Nothing
-    Set DictCON2 = Nothing
     Set DictVKR = Nothing
     Set DictUsed1 = Nothing
     Set DictUsed2 = Nothing
@@ -353,8 +376,6 @@ ErrorHandler:
     Set DictINN = Nothing
     Set DictCRED1 = Nothing
     Set DictCRED2 = Nothing
-    Set DictCON1 = Nothing
-    Set DictCON2 = Nothing
     Set DictVKR = Nothing
     Set DictUsed1 = Nothing
     Set DictUsed2 = Nothing
@@ -370,104 +391,8 @@ ErrorHandler:
     MsgBox errText, vbCritical, "Ошибка"
 End Sub
 ' ============================================================
-' ЛОГИРОВАНИЕ CLCON_CHANGE
+' ЛОГИРОВАНИЕ
 ' ============================================================
-Private Sub LogCLCONChange( _
-    ByVal changeColumnName As String, _
-    ByVal sourceRow As Long, _
-    ByVal resultRow As Long, _
-    ByVal issuer As String, _
-    ByVal code As String, _
-    ByVal category As String, _
-    ByVal originalLimit As Variant, _
-    ByVal targetLimit As Variant, _
-    ByVal changeValue As Variant)
-    Dim originalPercent As Double
-    Dim targetPercent As Double
-    Dim difference As Double
-    Dim originalValid As Boolean
-    Dim targetValid As Boolean
-    Dim reason As String
-    Dim resultText As String
-    originalValid = TryGetPercentValue(originalLimit, originalPercent)
-    targetValid = TryGetPercentValue(targetLimit, targetPercent)
-    difference = 0
-    reason = ""
-    If Not originalValid Then
-        reason = "ПРОПУСК: исходный лимит пустой или не распознан как процент."
-    ElseIf Not targetValid Then
-        reason = "ПРОПУСК: расчётный лимит пустой или не распознан как процент."
-    Else
-        difference = targetPercent - originalPercent
-        If IsError(changeValue) Then
-            reason = "ПРОПУСК: функция расчёта вернула ошибку."
-        ElseIf IsEmpty(changeValue) Or IsNull(changeValue) Then
-            reason = "ПРОПУСК: функция расчёта вернула пустое значение."
-        ElseIf Len(Trim$(SafeString(changeValue))) = 0 Then
-            If difference >= -0.000001 Then
-                reason = "ПРОПУСК: снижение отсутствует. " & _
-                         "Изменение равно нулю или лимит увеличивается."
-            Else
-                reason = "ПРОПУСК: снижение обнаружено, но итоговое значение пустое. " & _
-                         "Проверьте расчёт функции CalculateNegativeCLCONChange."
-            End If
-        ElseIf IsNumeric(changeValue) Then
-            If CDbl(changeValue) < -0.000001 Then
-                reason = "ЗАПИСАНО: обнаружено снижение лимита."
-            Else
-                reason = "ПРОВЕРКА: функция вернула значение, " & _
-                         "не являющееся отрицательным снижением."
-            End If
-        Else
-            reason = "ПРОВЕРКА: итоговое значение не является числом."
-        End If
-    End If
-    If IsError(changeValue) Then
-        resultText = "<ОШИБКА>"
-    ElseIf IsEmpty(changeValue) Or IsNull(changeValue) Then
-        resultText = "<ПУСТО>"
-    ElseIf Len(Trim$(SafeString(changeValue))) = 0 Then
-        resultText = "<ПУСТО>"
-    Else
-        resultText = FormatLogValue(changeValue)
-    End If
-    Debug.Print String$(100, "-")
-    Debug.Print "CLCON CHANGE LOG: " & changeColumnName
-    Debug.Print "Время: " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
-    Debug.Print "SourceRow=" & sourceRow & _
-                " | ResultRow=" & resultRow
-    Debug.Print "Issuer=" & issuer & _
-                " | Code=" & code & _
-                " | Category=" & category
-    Debug.Print "Исходный лимит: " & _
-                FormatLogValue(originalLimit)
-    Debug.Print "Расчётный лимит: " & _
-                FormatLogValue(targetLimit)
-    If originalValid Then
-        Debug.Print "Исходный лимит после нормализации: " & _
-                    Format$(originalPercent, "0.000000%")
-    Else
-        Debug.Print "Исходный лимит после нормализации: <НЕ ОПРЕДЕЛЁН>"
-    End If
-    If targetValid Then
-        Debug.Print "Расчётный лимит после нормализации: " & _
-                    Format$(targetPercent, "0.000000%")
-    Else
-        Debug.Print "Расчётный лимит после нормализации: <НЕ ОПРЕДЕЛЁН>"
-    End If
-    If originalValid And targetValid Then
-        Debug.Print "Разница (расчётный - исходный): " & _
-                    Format$(difference, "0.000000%")
-        Debug.Print "Разница в процентных пунктах: " & _
-                    Format$(difference * 100, "0.000000") & " п.п."
-    Else
-        Debug.Print "Разница: <НЕ РАССЧИТАНА>"
-    End If
-    Debug.Print "Итоговое значение для " & changeColumnName & _
-                ": " & resultText
-    Debug.Print "Результат: " & reason
-    Debug.Print String$(100, "-")
-End Sub
 Private Function FormatLogValue(ByVal value As Variant) As String
     If IsError(value) Then
         FormatLogValue = "<ОШИБКА EXCEL>"
@@ -546,24 +471,6 @@ Private Function NormalizeCategory(ByVal value As Variant) As String
     s = Trim$(Replace(SafeString(value), Chr(160), " "))
     NormalizeCategory = s
 End Function
-Private Function CalculateNegativeCLCONChange( _
-    ByVal originalLimit As Variant, _
-    ByVal targetLimit As Variant) As Variant
-    Dim originalValue As Double
-    Dim targetValue As Double
-    Dim changeValue As Double
-    ' По умолчанию изменение отсутствует.
-    CalculateNegativeCLCONChange = ""
-    ' Проверяем исходный и расчётный лимиты.
-    If Not TryGetPercentValue(originalLimit, originalValue) Then Exit Function
-    If Not TryGetPercentValue(targetLimit, targetValue) Then Exit Function
-    ' Рассчитываем изменение в процентных пунктах.
-    changeValue = targetValue - originalValue
-    ' Записываем только снижение лимита.
-    If changeValue < -0.000001 Then
-        CalculateNegativeCLCONChange = changeValue
-    End If
-End Function
 Private Function TryGetRatingNumber( _
     ByVal value As Variant, _
     ByRef ratingNumber As Double) As Boolean
@@ -574,27 +481,6 @@ Private Function TryGetRatingNumber( _
     If Len(s) = 0 Or Not IsNumeric(s) Then Exit Function
     ratingNumber = CDbl(s)
     TryGetRatingNumber = True
-End Function
-Private Function TryGetPercentValue( _
-    ByVal value As Variant, _
-    ByRef percentValue As Double) As Boolean
-    Dim s As String
-    TryGetPercentValue = False
-    If IsError(value) Or IsEmpty(value) Or IsNull(value) Then Exit Function
-    If IsNumeric(value) Then
-        percentValue = CDbl(value)
-        If percentValue > 1 And percentValue <= 100 Then
-            percentValue = percentValue / 100
-        End If
-        TryGetPercentValue = True
-        Exit Function
-    End If
-    s = Trim$(Replace(SafeString(value), Chr(160), " "))
-    s = Replace(s, "%", "")
-    s = Trim$(s)
-    If Len(s) = 0 Or Not IsNumeric(s) Then Exit Function
-    percentValue = CDbl(s) / 100
-    TryGetPercentValue = True
 End Function
 ' ============================================================
 ' ЗАГРУЗКА КАТЕГОРИЙ
@@ -1005,7 +891,9 @@ Private Function OpenWorkbookReadOnly( _
         Set OpenWorkbookReadOnly = Nothing
         Exit Function
     End If
-    If wb.Windows.Count > 0 Then wb.Windows(1).Visible = False
+    If wb.Windows.Count > 0 Then
+        wb.Windows(1).Visible = False
+    End If
     Set OpenWorkbookReadOnly = wb
     Exit Function
 OpenError:
@@ -1030,10 +918,8 @@ Private Sub ValidateSourceWorkbook(ByVal wb As Workbook)
         Err.Raise vbObjectError + 1102, , _
             "В файле отсутствует лист CLCRED2."
     End If
-    If Not SheetExists(wb, "CLCON") Then
-        Err.Raise vbObjectError + 1103, , _
-            "В файле отсутствует лист CLCON."
-    End If
+    ' Лист CLCON больше не проверяется,
+    ' поскольку его данные не используются.
 End Sub
 ' ============================================================
 ' ЗАГРУЗКА CLCRED1 И CLCRED2
@@ -1092,74 +978,6 @@ Private Sub LoadCredDictionary( _
         End If
     Next r
 End Sub
-' ============================================================
-' ЗАГРУЗКА CLCON
-' ============================================================
-Private Sub LoadConDictionary( _
-    ByVal ws As Worksheet, _
-    ByVal dict1 As Object, _
-    ByVal dict2 As Object)
-    Dim colCode As Long
-    Dim colPortfolio As Long
-    Dim colLimit As Long
-    Dim lastRow As Long
-    Dim r As Long
-    Dim code As String
-    Dim portfolio As String
-    Dim limitValue As Variant
-    colCode = GetHeaderColumn(ws, "Issuer Code")
-    If colCode = 0 Then
-        colCode = GetHeaderColumn(ws, "Code")
-    End If
-    colPortfolio = GetHeaderColumn(ws, "Portfolio")
-    colLimit = GetHeaderColumn(ws, "Limit")
-    If colCode = 0 Then
-        Err.Raise vbObjectError + 1301, , _
-            "На листе CLCON не найден столбец Issuer Code."
-    End If
-    If colPortfolio = 0 Then
-        Err.Raise vbObjectError + 1302, , _
-            "На листе CLCON не найден столбец Portfolio."
-    End If
-    If colLimit = 0 Then
-        Err.Raise vbObjectError + 1303, , _
-            "На листе CLCON не найден столбец Limit."
-    End If
-    lastRow = ws.Cells(ws.Rows.Count, colCode).End(xlUp).Row
-    For r = 2 To lastRow
-        code = NormalizeCode(ws.Cells(r, colCode).Value)
-        portfolio = UCase$(Trim$(SafeString(ws.Cells(r, colPortfolio).Value)))
-        If Len(code) > 0 Then
-            limitValue = ws.Cells(r, colLimit).Value
-            If IsError(limitValue) Then limitValue = ""
-            If IsPortfolio1(portfolio) Then
-                If Not dict1.Exists(code) Then
-                    dict1.Add code, limitValue
-                End If
-            ElseIf IsPortfolio2(portfolio) Then
-                If Not dict2.Exists(code) Then
-                    dict2.Add code, limitValue
-                End If
-            End If
-        End If
-    Next r
-End Sub
-Private Function IsPortfolio1(ByVal portfolio As String) As Boolean
-    Select Case portfolio
-        Case "1", "CLCRED1", "ПОРТФЕЛЬ 1"
-            IsPortfolio1 = True
-        Case Else
-            IsPortfolio1 = False
-    End Select
-End Function
-Private Function IsPortfolio2(ByVal portfolio As String) As Boolean
-    Select Case portfolio
-        Case "2", "CLCRED2", "ПОРТФЕЛЬ 2"
-            IsPortfolio2 = True
-        Case Else
-            IsPortfolio2 = False
-    End Select
-End Function
 ' ============================================================
 ' ЗАГРУЗКА ИНН
 ' ============================================================
