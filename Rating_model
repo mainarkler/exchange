@@ -135,6 +135,7 @@ Public Sub BuildIssuerTable()
     wsResult.Cells(1, 15).Value = "Reculc Used1"
     wsResult.Cells(1, 16).Value = "CLCON1_Change"
     wsResult.Cells(1, 17).Value = "CLCON2_Change"
+    wsResult.Cells(outputRow, 18).Value = category
     outputRow = RESULT_START_ROW
     For r = 2 To lastRow
         issuer = Trim$(SafeString(wsBase.Cells(r, colIssuer).Value))
