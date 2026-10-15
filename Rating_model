@@ -207,11 +207,17 @@ Public Sub BuildIssuerTable()
             If Len(Trim$(newRating)) = 0 Then
                 GoTo NextRow
             End If
-            delRating = CalculateDelRating(rating, newRating)
+            delRating = CalculateDelRating(rating, newRating)  
+            ' Пропускаем строки, где Del Rating = 0
+            If IsNumeric(delRating) Then
+                If CDbl(delRating) = 0 Then
+                    GoTo NextRow
+                End If
+            End If
             ' ------------------------------------------------
             ' ОСНОВНЫЕ ДАННЫЕ ЭМИТЕНТА
             ' ------------------------------------------------
-            wsResult.Cells(outputRow, 2).value = issuer
+            wsResult.Cells(outputRow, 2).Value = issuer
             wsResult.Cells(outputRow, 3).value = code
             wsResult.Cells(outputRow, 4).value = rating
             wsResult.Cells(outputRow, 5).value = newRating
@@ -657,7 +663,9 @@ Private Sub CalculateReculcUsed2( _
                                         percent = percent / 100
                                     End If
                                     If percent > 0 And percent <= 1 Then
-                                        wsResult.Cells(r, 14).value = CDbl(used2) / percent
+                                        If CDbl(used2) <> 0 Then
+                                            wsResult.Cells(r, 14).Value = CDbl(used2) / percent
+                                        End If
                                     End If
                                 End If
                             End If
@@ -731,7 +739,9 @@ Private Sub CalculateReculcUsed1( _
                                         percent = percent / 100
                                     End If
                                     If percent > 0 And percent <= 1 Then
-                                        wsResult.Cells(r, 15).value = CDbl(used1Value) / percent
+                                        If CDbl(used1Value) <> 0 Then
+                                            wsResult.Cells(r, 15).Value = CDbl(used1Value) / percent
+                                        End If
                                     End If
                                 End If
                             End If
