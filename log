@@ -1,9 +1,33 @@
-CLCON LOG: Балтийский лизинг ООО
-SourceRow=879 | ResultRow=2
-Code=3394 | Category=
-Исходный CLCON1: НЕ ИСПОЛЬЗУЕТСЯ
-Исходный CLCON2: НЕ ИСПОЛЬЗУЕТСЯ
-Расчётный CLCON1: 0.100000
-Расчётный CLCON2: 0.150000
-CLCON1_Change: не рассчитывается
-CLCON2_Change: не рассчитывается
+```vb
+' --------------------------------------------------------
+' CHANGE = NEW LIMIT - LIMIT
+' Оставляем только отрицательные изменения.
+' Если изменение >= 0 — ячейка остаётся пустой.
+' --------------------------------------------------------
+clcon1Change = Empty
+clcon2Change = Empty
+
+If IsNumeric(clcon1Limit) And IsNumeric(calculatedCLCON1) Then
+    If CDbl(calculatedCLCON1) - CDbl(clcon1Limit) < 0 Then
+        clcon1Change = CDbl(calculatedCLCON1) - CDbl(clcon1Limit)
+    End If
+End If
+
+If IsNumeric(clcon2Limit) And IsNumeric(calculatedCLCON2) Then
+    If CDbl(calculatedCLCON2) - CDbl(clcon2Limit) < 0 Then
+        clcon2Change = CDbl(calculatedCLCON2) - CDbl(clcon2Limit)
+    End If
+End If
+
+If Not IsEmpty(clcon1Change) Then
+    wsResult.Cells(outputRow, 16).Value = clcon1Change
+Else
+    wsResult.Cells(outputRow, 16).ClearContents
+End If
+
+If Not IsEmpty(clcon2Change) Then
+    wsResult.Cells(outputRow, 17).Value = clcon2Change
+Else
+    wsResult.Cells(outputRow, 17).ClearContents
+End If
+```
