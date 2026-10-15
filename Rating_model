@@ -296,15 +296,17 @@ Private Function NormalizeCategory(ByVal value As Variant) As String
     s = Trim$(Replace(SafeString(value), Chr(160), " "))
     NormalizeCategory = s
 End Function
-Private Function CalculateNegativeCLCONChange(ByVal currentLimit As Variant, ByVal calculatedLimit As Variant) As Variant
+Private Function CalculateNegativeCLCONChange(ByVal originalLimit As Variant, ByVal targetLimit As Variant) As Variant
     Dim originalValue As Double
-    Dim calculatedValue As Double
-    Dim difference As Double
+    Dim targetValue As Double
+    ' Change показывает только снижение относительно исходного лимита из листа CLCON.
+    ' Например: 25% -> 15% = -10 процентных пунктов; 10% -> 15% = пусто.
     CalculateNegativeCLCONChange = ""
-    If Not TryGetPercentValue(currentLimit, originalValue) Then Exit Function
-    If Not TryGetPercentValue(calculatedLimit, calculatedValue) Then Exit Function
-    difference = calculatedValue - originalValue
-    If difference < -0.000001 Then CalculateNegativeCLCONChange = difference
+    If Not TryGetPercentValue(originalLimit, originalValue) Then Exit Function
+    If Not TryGetPercentValue(targetLimit, targetValue) Then Exit Function
+    If targetValue < originalValue - 0.000001 Then
+        CalculateNegativeCLCONChange = targetValue - originalValue
+    End If
 End Function
 Private Function TryGetRatingNumber(ByVal value As Variant, ByRef ratingNumber As Double) As Boolean
     Dim s As String
