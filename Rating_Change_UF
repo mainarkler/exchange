@@ -138,55 +138,28 @@ ExportErrorHandler:
 End Sub
 
 Private Sub LoadIssuerNames()
-    Dim sourcePath As String
-    Dim sourceWB As Workbook
     Dim innWB As Workbook
     Dim ws As Worksheet
     Dim wsINN As Worksheet
-    Dim fd As FileDialog
     Dim colIssuer As Long, colCode As Long
     Dim colIssuerId As Long, colINN As Long
     Dim lastRow As Long, r As Long
     Dim issuer As String, code As String, inn As String
-    Dim openedSourceHere As Boolean, openedINNHere As Boolean
+    Dim openedINNHere As Boolean
     Dim errNumber As Long, errDescription As String
 
     On Error GoTo LoadErrorHandler
 
-    sourcePath = vbNullString
-    On Error Resume Next
-    sourcePath = SelectedSourceFilePath
-    On Error GoTo LoadErrorHandler
-
-    If Len(Trim$(sourcePath)) = 0 Or Len(Dir(sourcePath)) = 0 Then
-        Set fd = Application.FileDialog(msoFileDialogFilePicker)
-        With fd
-            .Title = "Выберите основной файл с листом CLCRED2"
-            .AllowMultiSelect = False
-            .Filters.Clear
-            .Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
-            If .Show <> -1 Then Err.Raise vbObjectError + 2100, , "Файл-источник не выбран."
-            sourcePath = .SelectedItems(1)
-        End With
-        On Error Resume Next
-        SelectedSourceFilePath = sourcePath
-        On Error GoTo LoadErrorHandler
+    ' Загружаем эмитентов из результата обработки на Sheet1,
+    ' а не из исходного файла в INITIAL_FOLDER.
+    If Not WorksheetExists(ThisWorkbook, "Sheet1") Then
+        Err.Raise vbObjectError + 2101, , "В книге не найден лист Sheet1. Сначала выполните обработку основного листа."
     End If
-
-    Set sourceWB = GetOpenWorkbook(sourcePath)
-    If sourceWB Is Nothing Then
-        Set sourceWB = Workbooks.Open(Filename:=sourcePath, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False)
-        openedSourceHere = True
-    End If
-
-    If Not WorksheetExists(sourceWB, SOURCE_SHEET) Then
-        Err.Raise vbObjectError + 2101, , "В файле-источнике отсутствует лист " & SOURCE_SHEET & "."
-    End If
-    Set ws = sourceWB.Worksheets(SOURCE_SHEET)
+    Set ws = ThisWorkbook.Worksheets("Sheet1")
     colIssuer = FindHeaderColumn(ws, "Issuer")
     colCode = FindHeaderColumn(ws, "Code")
     If colIssuer = 0 Or colCode = 0 Then
-        Err.Raise vbObjectError + 2102, , "На листе CLCRED2 должны быть столбцы Issuer и Code."
+        Err.Raise vbObjectError + 2102, , "На листе Sheet1 должны быть столбцы Issuer и Code. Сначала выполните обработку листа."
     End If
 
     If Len(Dir(INN_ID_FILE)) = 0 Then
@@ -227,13 +200,12 @@ Private Sub LoadIssuerNames()
     Next r
 
     If mIssuerNames.Count = 0 Then
-        Err.Raise vbObjectError + 2105, , "На листе CLCRED2 не найдены эмитенты."
+        Err.Raise vbObjectError + 2105, , "На листе Sheet1 не найдены эмитенты. Сначала выполните обработку листа."
     End If
 
 LoadExit:
     On Error Resume Next
     If openedINNHere Then innWB.Close SaveChanges:=False
-    If openedSourceHere Then sourceWB.Close SaveChanges:=False
     On Error GoTo 0
     Exit Sub
 
@@ -242,7 +214,6 @@ LoadErrorHandler:
     errDescription = Err.Description
     On Error Resume Next
     If openedINNHere Then innWB.Close SaveChanges:=False
-    If openedSourceHere Then sourceWB.Close SaveChanges:=False
     On Error GoTo 0
     Err.Raise errNumber, , errDescription
 End Sub
