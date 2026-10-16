@@ -16,6 +16,8 @@ Private DictINN As Object
 Private DictCRED1 As Object
 Private DictCRED2 As Object
 Private DictVKR As Object
+Private DictVKRDate As Object
+Public SelectedSourceFilePath As String
 Private DictUsed1 As Object
 Private DictUsed2 As Object
 Private DictCategory As Object
@@ -84,6 +86,7 @@ Public Sub BuildIssuerTable()
         .Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
         If .Show <> -1 Then GoTo CleanExit
         filePath = .SelectedItems(1)
+        SelectedSourceFilePath = filePath
     End With
     Set SourceWB = OpenWorkbookReadOnly(filePath, SourceWasAlreadyOpen)
     If SourceWB Is Nothing Then
@@ -119,19 +122,9 @@ Public Sub BuildIssuerTable()
     ' --------------------------------------------------------
     LoadINNWorkbook
     ' --------------------------------------------------------
-    ' ВЫБОР ФАЙЛА VKR
+    ' ЗАГРУЗКА ВСЕХ ФАЙЛОВ VKR И ВЫБОР ПОСЛЕДНЕЙ ДАТЫ
     ' --------------------------------------------------------
-    Set fd = Application.FileDialog(msoFileDialogFilePicker)
-    With fd
-        .Title = "Выберите файл с рейтингами VKR"
-        .AllowMultiSelect = False
-        .InitialFileName = VKR_FOLDER & "\"
-        .Filters.Clear
-        .Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
-        If .Show <> -1 Then GoTo CleanExit
-        vkrFilePath = .SelectedItems(1)
-    End With
-    LoadVKRWorkbook vkrFilePath
+    LoadVKRFolder
     ' --------------------------------------------------------
     ' ПОИСК СТОЛБЦОВ CLCRED2
     ' --------------------------------------------------------
@@ -335,6 +328,7 @@ CleanExit:
     Set DictCRED1 = Nothing
     Set DictCRED2 = Nothing
     Set DictVKR = Nothing
+    Set DictVKRDate = Nothing
     Set DictUsed1 = Nothing
     Set DictUsed2 = Nothing
     Set DictCategory = Nothing
@@ -1003,44 +997,168 @@ End Sub
 ' ============================================================
 ' ЗАГРУЗКА VKR
 ' ============================================================
-Private Sub LoadVKRWorkbook(ByVal filePath As String)
-    Dim ws As Worksheet
-    Dim colINN As Long
-    Dim colVKR As Long
-    Dim lastRow As Long
-    Dim r As Long
-    Dim inn As String
-    Dim vkr As String
-    Set DictVKR = CreateObject("Scripting.Dictionary")
-    DictVKR.CompareMode = vbTextCompare
-    Set VKRWB = OpenWorkbookReadOnly(filePath, VKRWasAlreadyOpen)
-    If VKRWB Is Nothing Then
-        Err.Raise vbObjectError + 1500, , _
-            "Не удалось открыть файл VKR."
+Private Sub LoadVKRFolder()
+    Dim fileName As String, fullPath As String
+    Dim filesFound As Long
+    Dim fileList As Collection, item As Variant
+
+    If Len(Dir(VKR_FOLDER, vbDirectory)) = 0 Then
+        Err.Raise vbObjectError + 1500, , "Папка с файлами VKR не найдена:" & vbCrLf & VKR_FOLDER
     End If
-    RemoveFiltersFromWorkbook VKRWB
-    Set ws = VKRWB.Worksheets(1)
+    Set DictVKR = CreateObject("Scripting.Dictionary")
+    Set DictVKRDate = CreateObject("Scripting.Dictionary")
+    DictVKR.CompareMode = vbTextCompare
+    DictVKRDate.CompareMode = vbTextCompare
+
+    ' Сначала собираем список: Dir внутри открытия книги сбрасывает перечисление Dir.
+    Set fileList = New Collection
+    fileName = Dir(VKR_FOLDER & "\*.xls*")
+    Do While Len(fileName) > 0
+        If Left$(fileName, 2) <> "~$" Then fileList.Add VKR_FOLDER & "\" & fileName
+        fileName = Dir()
+    Loop
+    For Each item In fileList
+        LoadVKRFile CStr(item)
+        filesFound = filesFound + 1
+    Next item
+    If filesFound = 0 Then
+        Err.Raise vbObjectError + 1501, , "В папке VKR не найдено Excel-файлов:" & vbCrLf & VKR_FOLDER
+    End If
+End Sub
+
+Private Sub LoadVKRFile(ByVal filePath As String)
+    Dim wb As Workbook, ws As Worksheet
+    Dim wasAlreadyOpen As Boolean
+    Dim colINN As Long, colVKR As Long, colVKRDate As Long
+    Dim lastRow As Long, r As Long
+    Dim inn As String, vkr As String, vkrDate As Variant
+    Dim shouldReplace As Boolean
+    Dim savedErrNumber As Long, savedErrDescription As String
+
+    On Error GoTo FileError
+    Set wb = OpenWorkbookReadOnly(filePath, wasAlreadyOpen)
+    If wb Is Nothing Then Err.Raise vbObjectError + 1502, , "Не удалось открыть файл VKR:" & vbCrLf & filePath
+    RemoveFiltersFromWorkbook wb
+    Set ws = wb.Worksheets(1)
     colINN = GetHeaderColumn(ws, "inn")
     colVKR = GetHeaderColumn(ws, "vkr")
-    If colINN = 0 Then
-        Err.Raise vbObjectError + 1501, , _
-            "В выбранном VKR-файле не найден столбец inn."
+    colVKRDate = GetHeaderColumn(ws, "vkr_date")
+    If colINN = 0 Or colVKR = 0 Or colVKRDate = 0 Then
+        Err.Raise vbObjectError + 1503, , "В файле VKR должны быть столбцы inn, vkr и vkr_date:" & vbCrLf & filePath
     End If
-    If colVKR = 0 Then
-        Err.Raise vbObjectError + 1502, , _
-            "В выбранном VKR-файле не найден столбец vkr."
-    End If
+
     lastRow = ws.Cells(ws.Rows.Count, colINN).End(xlUp).Row
     For r = 2 To lastRow
-        inn = NormalizeINN(ws.Cells(r, colINN).value)
-        If Len(inn) > 0 Then
-            vkr = SafeString(ws.Cells(r, colVKR).value)
-            If Not DictVKR.Exists(inn) Then
-                DictVKR.Add inn, vkr
+        inn = NormalizeINN(ws.Cells(r, colINN).Value)
+        vkr = SafeString(ws.Cells(r, colVKR).Value)
+        vkrDate = ws.Cells(r, colVKRDate).Value
+        If Len(inn) > 0 And Len(Trim$(vkr)) > 0 Then
+            If Not IsError(vkrDate) And Not IsEmpty(vkrDate) Then
+                If IsDate(vkrDate) Then
+                    shouldReplace = Not DictVKR.Exists(inn)
+                    If Not shouldReplace Then shouldReplace = CDbl(CDate(vkrDate)) >= CDbl(DictVKRDate(inn))
+                    If shouldReplace Then
+                        If DictVKR.Exists(inn) Then
+                            DictVKR(inn) = vkr
+                            DictVKRDate(inn) = CDbl(CDate(vkrDate))
+                        Else
+                            DictVKR.Add inn, vkr
+                            DictVKRDate.Add inn, CDbl(CDate(vkrDate))
+                        End If
+                    End If
+                End If
             End If
         End If
     Next r
+FileExit:
+    On Error Resume Next
+    If Not wb Is Nothing Then If Not wasAlreadyOpen Then wb.Close SaveChanges:=False
+    On Error GoTo 0
+    Exit Sub
+FileError:
+    savedErrNumber = Err.Number
+    savedErrDescription = Err.Description
+    On Error Resume Next
+    If Not wb Is Nothing Then If Not wasAlreadyOpen Then wb.Close SaveChanges:=False
+    On Error GoTo 0
+    Err.Raise savedErrNumber, , savedErrDescription
 End Sub
+
+Public Sub ExportCLCON2Overlimit()
+    Dim wb As Workbook, ws As Worksheet, wsOut As Worksheet
+    Dim wasAlreadyOpen As Boolean
+    Dim colPortfolio As Long, colStrategy As Long, colLimit As Long, colUtilization As Long
+    Dim lastRow As Long, r As Long, outRow As Long
+    Dim limitValue As Variant, utilizationValue As Variant, sourceCols As Variant
+    Dim i As Long, exportErrText As String
+
+    If Len(Trim$(SelectedSourceFilePath)) = 0 Then
+        MsgBox "Сначала нажмите CommandButton1 и выберите основной файл.", vbExclamation, "CLCON2 Overlimit"
+        Exit Sub
+    End If
+    On Error GoTo ExportError
+    Set wb = OpenWorkbookReadOnly(SelectedSourceFilePath, wasAlreadyOpen)
+    If wb Is Nothing Then Err.Raise vbObjectError + 1800, , "Не удалось открыть основной файл:" & vbCrLf & SelectedSourceFilePath
+    If Not SheetExists(wb, "CLCON") Then Err.Raise vbObjectError + 1801, , "В выбранном файле отсутствует лист CLCON."
+    Set ws = wb.Worksheets("CLCON")
+    If Not SheetExists(ThisWorkbook, "CLCON2_Overlimit") Then
+        Set wsOut = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count))
+        wsOut.Name = "CLCON2_Overlimit"
+    Else
+        Set wsOut = ThisWorkbook.Worksheets("CLCON2_Overlimit")
+    End If
+
+    colPortfolio = GetHeaderColumn(ws, "Portfolio")
+    colStrategy = GetHeaderColumn(ws, "Strategy Group")
+    colLimit = GetHeaderColumn(ws, "Limit")
+    colUtilization = GetHeaderColumn(ws, "Utilization")
+    If colPortfolio = 0 Or colStrategy = 0 Or colLimit = 0 Or colUtilization = 0 Then
+        Err.Raise vbObjectError + 1802, , "На листе CLCON должны быть заголовки Portfolio, Strategy Group, Limit и Utilization."
+    End If
+
+    wsOut.Cells.Clear
+    sourceCols = Array(1, 3, 5, 6, 7, 9, 14, 17, 18)
+    For i = LBound(sourceCols) To UBound(sourceCols)
+        wsOut.Cells(1, i + 1).Value = ws.Cells(1, sourceCols(i)).Value
+    Next i
+    lastRow = ws.Cells(ws.Rows.Count, colPortfolio).End(xlUp).Row
+    outRow = 2
+    For r = 2 To lastRow
+        If StrComp(Trim$(SafeString(ws.Cells(r, colPortfolio).Value)), "CLCRED2", vbTextCompare) = 0 Then
+            If StrComp(Trim$(SafeString(ws.Cells(r, colStrategy).Value)), "Низкий_риск_Активные", vbTextCompare) = 0 Or _
+               StrComp(Trim$(SafeString(ws.Cells(r, colStrategy).Value)), "Низкий_риск_Пассивные", vbTextCompare) = 0 Then
+                limitValue = ws.Cells(r, colLimit).Value
+                utilizationValue = ws.Cells(r, colUtilization).Value
+                If Not IsError(limitValue) And Not IsEmpty(limitValue) Then
+                    If Len(Trim$(SafeString(limitValue))) > 0 And Not IsError(utilizationValue) Then
+                        If IsNumeric(limitValue) And IsNumeric(utilizationValue) Then
+                            If CDbl(utilizationValue) > CDbl(limitValue) Then
+                                For i = LBound(sourceCols) To UBound(sourceCols)
+                                    wsOut.Cells(outRow, i + 1).Value = ws.Cells(r, sourceCols(i)).Value
+                                Next i
+                                outRow = outRow + 1
+                            End If
+                        End If
+                    End If
+                End If
+            End If
+        End If
+    Next r
+    wsOut.Columns("A:I").AutoFit
+    MsgBox "Выгрузка завершена. Найдено строк: " & (outRow - 2), vbInformation, "CLCON2 Overlimit"
+ExportExit:
+    On Error Resume Next
+    If Not wb Is Nothing Then If Not wasAlreadyOpen Then wb.Close SaveChanges:=False
+    On Error GoTo 0
+    Exit Sub
+ExportError:
+    exportErrText = Err.Number & " - " & Err.Description
+    On Error Resume Next
+    If Not wb Is Nothing Then If Not wasAlreadyOpen Then wb.Close SaveChanges:=False
+    On Error GoTo 0
+    MsgBox "Ошибка выгрузки CLCON2 Overlimit:" & vbCrLf & exportErrText, vbCritical, "Ошибка"
+End Sub
+
 Private Function NormalizeINN(ByVal value As Variant) As String
     Dim s As String
     s = SafeString(value)
