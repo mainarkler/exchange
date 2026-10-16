@@ -31,6 +31,7 @@ Private Sub UserForm_Initialize()
     mAllDates.CompareMode = vbTextCompare
 
     Me.ListBox1.Clear
+    Me.ListBox2.Clear
     LoadIssuerNames
     Me.TextBox1.Value = Format$(DateSerial(Year(Date), 1, 1), "dd.mm.yyyy")
     Me.TextBox2.Value = Format$(Date, "dd.mm.yyyy")
@@ -92,16 +93,41 @@ Private Sub ListBox1_Click()
 End Sub
 
 Private Sub AddIssuerToSelectedList(ByVal issuer As String)
-    ' Если на форме предусмотрен ListBox2, отображаем выбранные эмитенты в нём.
-    ' Хранение выбранных эмитентов работает и без ListBox2.
-    On Error Resume Next
-    Me.Controls("ListBox2").AddItem issuer
-    On Error GoTo 0
+    Dim i As Long
+
+    For i = 0 To Me.ListBox2.ListCount - 1
+        If StrComp(CStr(Me.ListBox2.List(i)), issuer, vbTextCompare) = 0 Then Exit Sub
+    Next i
+    Me.ListBox2.AddItem issuer
+End Sub
+
+Private Sub ListBox2_Click()
+    ' ListBox2 отображает текущий список эмитентов, включённых в выгрузку.
+    ' Выбор строки здесь не запускает выгрузку — для этого предназначена CommandButton1.
 End Sub
 
 Private Sub CheckBox1_Click()
-    If Not Me.CheckBox1.Value Then Exit Sub
+    Dim key As Variant
 
+    If mIssuerNames Is Nothing Or mSelectedIssuers Is Nothing Then Exit Sub
+
+    mBusy = True
+    Me.ListBox2.Clear
+    mSelectedIssuers.RemoveAll
+
+    If Me.CheckBox1.Value Then
+        ' Режим «все эмитенты»: заполнить список и набор для выгрузки всеми Issuer.
+        For Each key In mIssuerNames.Keys
+            mSelectedIssuers.Add CStr(key), True
+            Me.ListBox2.AddItem CStr(key)
+        Next key
+    End If
+
+    mBusy = False
+    RefreshSuggestions
+End Sub
+
+Private Sub CommandButton1_Click()
     On Error GoTo ExportError
     ExportSelectedIssuerHistory
     Exit Sub
