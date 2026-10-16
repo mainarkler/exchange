@@ -1032,6 +1032,7 @@ Private Sub LoadVKRFile(ByVal filePath As String)
     Dim colINN As Long, colVKR As Long, colVKRDate As Long
     Dim lastRow As Long, r As Long
     Dim inn As String, vkr As String, vkrDate As Variant
+    Dim dateSerial As Double
     Dim shouldReplace As Boolean
     Dim savedErrNumber As Long, savedErrDescription As String
 
@@ -1055,7 +1056,6 @@ Private Sub LoadVKRFile(ByVal filePath As String)
         If Len(inn) > 0 And Len(Trim$(vkr)) > 0 Then
             If Not IsError(vkrDate) And Not IsEmpty(vkrDate) Then
                 If IsDate(vkrDate) Or (IsNumeric(vkrDate) And CDbl(vkrDate) > 0) Then
-                    Dim dateSerial As Double
                     If IsNumeric(vkrDate) Then
                         dateSerial = CDbl(vkrDate)
                     Else
