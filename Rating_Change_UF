@@ -14,7 +14,7 @@ Private mAllDates As Object
 Private mBusy As Boolean
 
 Private Sub UserForm_Initialize()
-    On Error GoTo InitError
+    On Error GoTo InitErrorHandler
 
     Set mIssuerNames = CreateObject("Scripting.Dictionary")
     Set mIssuerINN = CreateObject("Scripting.Dictionary")
@@ -38,7 +38,7 @@ Private Sub UserForm_Initialize()
     RefreshSuggestions
     Exit Sub
 
-InitError:
+InitErrorHandler:
     MsgBox "Не удалось подготовить форму истории VKR:" & vbCrLf & _
            Err.Number & " - " & Err.Description, vbCritical, "Rating History"
 End Sub
@@ -128,11 +128,11 @@ Private Sub CheckBox1_Click()
 End Sub
 
 Private Sub CommandButton1_Click()
-    On Error GoTo ExportError
+    On Error GoTo ExportErrorHandler
     ExportSelectedIssuerHistory
     Exit Sub
 
-ExportError:
+ExportErrorHandler:
     MsgBox "Ошибка выгрузки истории VKR:" & vbCrLf & _
            Err.Number & " - " & Err.Description, vbCritical, "Rating History"
 End Sub
@@ -150,12 +150,12 @@ Private Sub LoadIssuerNames()
     Dim issuer As String, code As String, inn As String
     Dim openedSourceHere As Boolean, openedINNHere As Boolean
 
-    On Error GoTo LoadError
+    On Error GoTo LoadErrorHandler
 
     sourcePath = vbNullString
     On Error Resume Next
     sourcePath = SelectedSourceFilePath
-    On Error GoTo LoadError
+    On Error GoTo LoadErrorHandler
 
     If Len(Trim$(sourcePath)) = 0 Or Len(Dir(sourcePath)) = 0 Then
         Set fd = Application.FileDialog(msoFileDialogFilePicker)
@@ -169,7 +169,7 @@ Private Sub LoadIssuerNames()
         End With
         On Error Resume Next
         SelectedSourceFilePath = sourcePath
-        On Error GoTo LoadError
+        On Error GoTo LoadErrorHandler
     End If
 
     Set sourceWB = GetOpenWorkbook(sourcePath)
@@ -236,7 +236,7 @@ LoadExit:
     On Error GoTo 0
     Exit Sub
 
-LoadError:
+LoadErrorHandler:
     Dim errNumber As Long, errDescription As String
     errNumber = Err.Number
     errDescription = Err.Description
