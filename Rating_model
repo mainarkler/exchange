@@ -1054,16 +1054,24 @@ Private Sub LoadVKRFile(ByVal filePath As String)
         vkrDate = ws.Cells(r, colVKRDate).Value
         If Len(inn) > 0 And Len(Trim$(vkr)) > 0 Then
             If Not IsError(vkrDate) And Not IsEmpty(vkrDate) Then
-                If IsDate(vkrDate) Then
+                If IsDate(vkrDate) Or (IsNumeric(vkrDate) And CDbl(vkrDate) > 0) Then
+                    Dim dateSerial As Double
+                    If IsNumeric(vkrDate) Then
+                        dateSerial = CDbl(vkrDate)
+                    Else
+                        dateSerial = CDbl(CDate(vkrDate))
+                    End If
                     shouldReplace = Not DictVKR.Exists(inn)
-                    If Not shouldReplace Then shouldReplace = CDbl(CDate(vkrDate)) >= CDbl(DictVKRDate(inn))
+                    If Not shouldReplace Then
+                        If dateSerial >= CDbl(DictVKRDate(inn)) Then shouldReplace = True
+                    End If
                     If shouldReplace Then
                         If DictVKR.Exists(inn) Then
                             DictVKR(inn) = vkr
-                            DictVKRDate(inn) = CDbl(CDate(vkrDate))
+                            DictVKRDate(inn) = dateSerial
                         Else
                             DictVKR.Add inn, vkr
-                            DictVKRDate.Add inn, CDbl(CDate(vkrDate))
+                            DictVKRDate.Add inn, dateSerial
                         End If
                     End If
                 End If
@@ -1087,10 +1095,13 @@ End Sub
 Public Sub ExportCLCON2Overlimit()
     Dim wb As Workbook, ws As Worksheet, wsOut As Worksheet
     Dim wasAlreadyOpen As Boolean
-    Dim colPortfolio As Long, colStrategy As Long, colLimit As Long, colUtilization As Long
-    Dim lastRow As Long, r As Long, outRow As Long
+    Dim colPortfolio As Long, colStrategy As Long, colLimit As Long, colUtilization As Long, colIssuer As Long
+    Dim lastRow As Long, r As Long, outRow As Long, lastResultRow As Long, rr As Long
     Dim limitValue As Variant, utilizationValue As Variant, sourceCols As Variant
     Dim i As Long, exportErrText As String
+    Dim dictNewRating As Object, dictCategoryExport As Object
+    Dim issuerKey As String, newRatingValue As String, categoryValue As String
+    Dim newLimitValue As Variant, wsResult As Worksheet
 
     If Len(Trim$(SelectedSourceFilePath)) = 0 Then
         MsgBox "Сначала нажмите CommandButton1 и выберите основной файл.", vbExclamation, "CLCON2 Overlimit"
@@ -1112,15 +1123,37 @@ Public Sub ExportCLCON2Overlimit()
     colStrategy = GetHeaderColumn(ws, "Strategy Group")
     colLimit = GetHeaderColumn(ws, "Limit")
     colUtilization = GetHeaderColumn(ws, "Utilization")
+    colIssuer = GetHeaderColumn(ws, "Issuer")
+    If colIssuer = 0 Then colIssuer = GetHeaderColumn(ws, "Issuer Name")
     If colPortfolio = 0 Or colStrategy = 0 Or colLimit = 0 Or colUtilization = 0 Then
         Err.Raise vbObjectError + 1802, , "На листе CLCON должны быть заголовки Portfolio, Strategy Group, Limit и Utilization."
     End If
 
     wsOut.Cells.Clear
-    sourceCols = Array(1, 3, 5, 6, 7, 9, 14, 17, 18)
+    sourceCols = Array(1, 3, 5, 6, 7, 9, 14)
     For i = LBound(sourceCols) To UBound(sourceCols)
         wsOut.Cells(1, i + 1).Value = ws.Cells(1, sourceCols(i)).Value
     Next i
+    wsOut.Cells(1, 8).Value = "New_CLCON2_Limit"
+
+    ' Сопоставляем эмитента с результатом BuildIssuerTable (Sheet1):
+    ' B = Issuer, E = New Rating, R = Category.
+    Set dictNewRating = CreateObject("Scripting.Dictionary")
+    Set dictCategoryExport = CreateObject("Scripting.Dictionary")
+    dictNewRating.CompareMode = vbTextCompare
+    dictCategoryExport.CompareMode = vbTextCompare
+    If SheetExists(ThisWorkbook, RESULT_SHEET) Then
+        Set wsResult = ThisWorkbook.Worksheets(RESULT_SHEET)
+        lastResultRow = wsResult.Cells(wsResult.Rows.Count, 2).End(xlUp).Row
+        For rr = RESULT_START_ROW To lastResultRow
+            issuerKey = NormalizeIssuerKey(wsResult.Cells(rr, 2).Value)
+            If Len(issuerKey) > 0 Then
+                dictNewRating(issuerKey) = SafeString(wsResult.Cells(rr, 5).Value)
+                dictCategoryExport(issuerKey) = SafeString(wsResult.Cells(rr, 18).Value)
+            End If
+        Next rr
+    End If
+
     lastRow = ws.Cells(ws.Rows.Count, colPortfolio).End(xlUp).Row
     outRow = 2
     For r = 2 To lastRow
@@ -1136,6 +1169,23 @@ Public Sub ExportCLCON2Overlimit()
                                 For i = LBound(sourceCols) To UBound(sourceCols)
                                     wsOut.Cells(outRow, i + 1).Value = ws.Cells(r, sourceCols(i)).Value
                                 Next i
+
+                                ' Лимит CLCON2 пересчитываем по New Rating с учётом Category.
+                                newLimitValue = Empty
+                                If colIssuer > 0 Then
+                                    issuerKey = NormalizeIssuerKey(ws.Cells(r, colIssuer).Value)
+                                    If dictNewRating.Exists(issuerKey) Then
+                                        newRatingValue = dictNewRating(issuerKey)
+                                        categoryValue = ""
+                                        If dictCategoryExport.Exists(issuerKey) Then categoryValue = dictCategoryExport(issuerKey)
+                                        If IsRatingBelow11(newRatingValue) Then
+                                            newLimitValue = 0.15
+                                        Else
+                                            newLimitValue = CalculateCLCON2ByCategory(newRatingValue, categoryValue)
+                                        End If
+                                    End If
+                                End If
+                                If Not IsEmpty(newLimitValue) Then wsOut.Cells(outRow, 8).Value = newLimitValue
                                 outRow = outRow + 1
                             End If
                         End If
@@ -1144,7 +1194,8 @@ Public Sub ExportCLCON2Overlimit()
             End If
         End If
     Next r
-    wsOut.Columns("A:I").AutoFit
+    wsOut.Columns("A:H").AutoFit
+    wsOut.Columns("H").NumberFormat = "0%"
     MsgBox "Выгрузка завершена. Найдено строк: " & (outRow - 2), vbInformation, "CLCON2 Overlimit"
 ExportExit:
     On Error Resume Next
@@ -1158,6 +1209,13 @@ ExportError:
     On Error GoTo 0
     MsgBox "Ошибка выгрузки CLCON2 Overlimit:" & vbCrLf & exportErrText, vbCritical, "Ошибка"
 End Sub
+
+Private Function NormalizeIssuerKey(ByVal value As Variant) As String
+    Dim s As String
+    s = SafeString(value)
+    s = Replace(s, Chr(160), " ")
+    NormalizeIssuerKey = UCase$(Trim$(s))
+End Function
 
 Private Function NormalizeINN(ByVal value As Variant) As String
     Dim s As String
