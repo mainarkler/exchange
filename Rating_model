@@ -1205,7 +1205,7 @@ ExportError:
     MsgBox "Ошибка выгрузки CLCON2 Overlimit:" & vbCrLf & exportErrText, vbCritical, "Ошибка"
 End Sub
 
-Private Function TryParseVKRDate(ByVal value As Variant, ByRef dateSerial As Double) As Boolean
+Private Function TryParseVKRDate(ByVal value As Variant, ByRef parsedSerial As Double) As Boolean
     Dim s As String
     Dim parts() As String
     Dim dayPart As Long, monthPart As Long, yearPart As Long
@@ -1216,7 +1216,7 @@ Private Function TryParseVKRDate(ByVal value As Variant, ByRef dateSerial As Dou
     ' Настоящие числовые даты Excel хранятся как серийные числа.
     If VarType(value) <> vbString And IsNumeric(value) Then
         If CDbl(value) > 0 Then
-            dateSerial = CDbl(value)
+            parsedSerial = CDbl(value)
             TryParseVKRDate = True
         End If
         Exit Function
@@ -1238,9 +1238,9 @@ Private Function TryParseVKRDate(ByVal value As Variant, ByRef dateSerial As Dou
     If dayPart < 1 Or dayPart > 31 Or monthPart < 1 Or monthPart > 12 Then Exit Function
 
     On Error GoTo InvalidDate
-    dateSerial = CDbl(DateSerial(yearPart, monthPart, dayPart))
+    parsedSerial = CDbl(DateSerial(yearPart, monthPart, dayPart))
     ' DateSerial автоматически нормализует неверные даты, поэтому проверяем компоненты.
-    If Day(CDate(dateSerial)) <> dayPart Or Month(CDate(dateSerial)) <> monthPart Or Year(CDate(dateSerial)) <> yearPart Then GoTo InvalidDate
+    If Day(CDate(parsedSerial)) <> dayPart Or Month(CDate(parsedSerial)) <> monthPart Or Year(CDate(parsedSerial)) <> yearPart Then GoTo InvalidDate
     TryParseVKRDate = True
     Exit Function
 
