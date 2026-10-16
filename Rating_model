@@ -1214,7 +1214,7 @@ Public Sub ExportCLCON2Overlimit()
         End If
     Next r
     wsOut.Columns("A:H").AutoFit
-    wsOut.Columns("H").NumberFormat = "0%"
+    wsOut.Columns("G:H").NumberFormat = "0.0%"
     MsgBox "Выгрузка завершена. Найдено строк: " & (outRow - 2), vbInformation, "CLCON2 Overlimit"
 ExportExit:
     On Error Resume Next
