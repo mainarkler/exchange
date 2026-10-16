@@ -618,10 +618,12 @@ Private Sub CalculateReculcUsed2( _
     Dim foundRow As Variant
     Dim foundCol As Variant
     Dim percent As Double
+    Dim used2Result As Variant
     Set wsModel = ThisWorkbook.Worksheets("limit_model")
     wsResult.Cells(1, 14).value = "Reculc Used2"
     For r = RESULT_START_ROW To lastDataRow
         wsResult.Cells(r, 14).ClearContents
+        wsResult.Cells(r, 14).Interior.Pattern = xlNone
         delRating = wsResult.Cells(r, 6).value
         If Not IsError(delRating) Then
             If IsNumeric(delRating) Then
@@ -672,6 +674,20 @@ Private Sub CalculateReculcUsed2( _
             End If
         End If
     Next r
+
+    ' Подсветка рассчитанного Reculc Used2:
+    ' > 90% — красный; 80%-90% включительно — жёлтый.
+    For r = RESULT_START_ROW To lastDataRow
+        used2Result = wsResult.Cells(r, 14).Value
+        If Not IsError(used2Result) And IsNumeric(used2Result) Then
+            If CDbl(used2Result) > 0.9 Then
+                wsResult.Cells(r, 14).Interior.Color = RGB(255, 0, 0)
+            ElseIf CDbl(used2Result) >= 0.8 Then
+                wsResult.Cells(r, 14).Interior.Color = RGB(255, 255, 0)
+            End If
+        End If
+    Next r
+
     wsResult.Range("N2:N" & lastDataRow).NumberFormat = "0%"
 End Sub
 ' ============================================================
@@ -1372,6 +1388,9 @@ Public Sub Auto_Open()
 
         If Not ws Is Nothing Then
             ws.UsedRange.ClearContents
+            If StrComp(CStr(sheetName), "Sheet1", vbTextCompare) = 0 Then
+                ws.UsedRange.Interior.Pattern = xlNone
+            End If
         End If
     Next sheetName
 
