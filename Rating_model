@@ -1055,12 +1055,7 @@ Private Sub LoadVKRFile(ByVal filePath As String)
         vkrDate = ws.Cells(r, colVKRDate).Value
         If Len(inn) > 0 And Len(Trim$(vkr)) > 0 Then
             If Not IsError(vkrDate) And Not IsEmpty(vkrDate) Then
-                If IsDate(vkrDate) Or (IsNumeric(vkrDate) And CDbl(vkrDate) > 0) Then
-                    If IsNumeric(vkrDate) Then
-                        dateSerial = CDbl(vkrDate)
-                    Else
-                        dateSerial = CDbl(CDate(vkrDate))
-                    End If
+                If TryParseVKRDate(vkrDate, dateSerial) Then
                     shouldReplace = Not DictVKR.Exists(inn)
                     If Not shouldReplace Then
                         If dateSerial >= CDbl(DictVKRDate(inn)) Then shouldReplace = True
@@ -1209,6 +1204,49 @@ ExportError:
     On Error GoTo 0
     MsgBox "Ошибка выгрузки CLCON2 Overlimit:" & vbCrLf & exportErrText, vbCritical, "Ошибка"
 End Sub
+
+Private Function TryParseVKRDate(ByVal value As Variant, ByRef dateSerial As Double) As Boolean
+    Dim s As String
+    Dim parts() As String
+    Dim dayPart As Long, monthPart As Long, yearPart As Long
+
+    TryParseVKRDate = False
+    If IsError(value) Or IsEmpty(value) Or IsNull(value) Then Exit Function
+
+    ' Настоящие числовые даты Excel хранятся как серийные числа.
+    If VarType(value) <> vbString And IsNumeric(value) Then
+        If CDbl(value) > 0 Then
+            dateSerial = CDbl(value)
+            TryParseVKRDate = True
+        End If
+        Exit Function
+    End If
+
+    s = Trim$(Replace(SafeString(value), Chr(160), " "))
+    If Len(s) = 0 Then Exit Function
+    s = Replace(s, "-", "/")
+    s = Replace(s, ".", "/")
+    parts = Split(s, "/")
+    If UBound(parts) <> 2 Then Exit Function
+    If Not IsNumeric(parts(0)) Or Not IsNumeric(parts(1)) Or Not IsNumeric(parts(2)) Then Exit Function
+
+    ' Текстовая дата в формате dd/mm/yyyy, например 01/09/2026.
+    dayPart = CLng(parts(0))
+    monthPart = CLng(parts(1))
+    yearPart = CLng(parts(2))
+    If yearPart < 100 Then Exit Function
+    If dayPart < 1 Or dayPart > 31 Or monthPart < 1 Or monthPart > 12 Then Exit Function
+
+    On Error GoTo InvalidDate
+    dateSerial = CDbl(DateSerial(yearPart, monthPart, dayPart))
+    ' DateSerial автоматически нормализует неверные даты, поэтому проверяем компоненты.
+    If Day(CDate(dateSerial)) <> dayPart Or Month(CDate(dateSerial)) <> monthPart Or Year(CDate(dateSerial)) <> yearPart Then GoTo InvalidDate
+    TryParseVKRDate = True
+    Exit Function
+
+InvalidDate:
+    TryParseVKRDate = False
+End Function
 
 Private Function NormalizeIssuerKey(ByVal value As Variant) As String
     Dim s As String
