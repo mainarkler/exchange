@@ -1161,10 +1161,6 @@ Public Sub ExportCLCON2Overlimit()
                     If Len(Trim$(SafeString(limitValue))) > 0 And Not IsError(utilizationValue) Then
                         If IsNumeric(limitValue) And IsNumeric(utilizationValue) Then
                             If CDbl(utilizationValue) > CDbl(limitValue) Then
-                                For i = LBound(sourceCols) To UBound(sourceCols)
-                                    wsOut.Cells(outRow, i + 1).Value = ws.Cells(r, sourceCols(i)).Value
-                                Next i
-
                                 ' Лимит CLCON2 пересчитываем по New Rating с учётом Category.
                                 newLimitValue = Empty
                                 If colIssuer > 0 Then
@@ -1180,8 +1176,20 @@ Public Sub ExportCLCON2Overlimit()
                                         End If
                                     End If
                                 End If
-                                If Not IsEmpty(newLimitValue) Then wsOut.Cells(outRow, 8).Value = newLimitValue
-                                outRow = outRow + 1
+
+                                ' Не экспортируем строки без New_CLCON2_Limit
+                                ' или если New_CLCON2_Limit превышает Utilization.
+                                If Not IsError(newLimitValue) And Not IsEmpty(newLimitValue) Then
+                                    If Len(Trim$(SafeString(newLimitValue))) > 0 And IsNumeric(newLimitValue) Then
+                                        If CDbl(newLimitValue) <= CDbl(utilizationValue) Then
+                                            For i = LBound(sourceCols) To UBound(sourceCols)
+                                                wsOut.Cells(outRow, i + 1).Value = ws.Cells(r, sourceCols(i)).Value
+                                            Next i
+                                            wsOut.Cells(outRow, 8).Value = newLimitValue
+                                            outRow = outRow + 1
+                                        End If
+                                    End If
+                                End If
                             End If
                         End If
                     End If
