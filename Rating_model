@@ -307,18 +307,21 @@ NextRow:
         SortResultByGroup wsResult, outputRow - 1
         CalculateReculcUsed2 wsResult, outputRow - 1
         CalculateReculcUsed1 wsResult, outputRow - 1
+        CalculateOldReport wsResult, outputRow - 1
+    Else
+        wsResult.Cells(1, 19).Value = "Old_report"
     End If
     ' --------------------------------------------------------
     ' ФОРМАТИРОВАНИЕ РЕЗУЛЬТАТА
     ' --------------------------------------------------------
-    wsResult.Range("B1:R1").Font.Bold = True
+    wsResult.Range("B1:S1").Font.Bold = True
     wsResult.Range("G2:G" & wsResult.Rows.Count).NumberFormat = "#,##0"
     wsResult.Range("I2:I" & wsResult.Rows.Count).NumberFormat = "#,##0"
     wsResult.Range("H2:H" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("J2:J" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("K2:L" & wsResult.Rows.Count).NumberFormat = "0%"
     wsResult.Range("N2:Q" & wsResult.Rows.Count).NumberFormat = "0%"
-    wsResult.Range("B:R").EntireColumn.AutoFit
+    wsResult.Range("B:S").EntireColumn.AutoFit
 CleanExit:
     On Error Resume Next
     CloseWorkbookWithoutSave VKRWB, VKRWasAlreadyOpen
@@ -452,6 +455,46 @@ Private Function TryGetRatingNumber( _
     ratingNumber = CDbl(s)
     TryGetRatingNumber = True
 End Function
+' ============================================================
+' OLD_REPORT: контроль Del Rating относительно текущего Rating
+' ============================================================
+Private Sub CalculateOldReport(ByVal ws As Worksheet, ByVal lastRow As Long)
+    Dim r As Long
+    Dim ratingNumber As Double
+    Dim delRating As Variant
+    Dim shouldReport As Boolean
+    Dim reportCell As Range
+
+    ws.Cells(1, 19).Value = "Old_report"
+    If lastRow < 2 Then Exit Sub
+
+    With ws.Range(ws.Cells(2, 19), ws.Cells(lastRow, 19))
+        .ClearContents
+        .Interior.Pattern = xlNone
+    End With
+
+    For r = 2 To lastRow
+        shouldReport = False
+        delRating = ws.Cells(r, 6).Value
+
+        If IsNumeric(delRating) Then
+            If TryGetRatingNumber(ws.Cells(r, 4).Value, ratingNumber) Then
+                If (ratingNumber <= 10 And CDbl(delRating) >= 4) Or _
+                   (ratingNumber >= 11 And ratingNumber <= 14 And CDbl(delRating) >= 3) Or _
+                   (ratingNumber >= 15 And CDbl(delRating) >= 1) Then
+                    shouldReport = True
+                End If
+            End If
+        End If
+
+        If shouldReport Then
+            Set reportCell = ws.Cells(r, 19)
+            reportCell.Value = "Report"
+            reportCell.Interior.Color = RGB(255, 0, 0)
+        End If
+    Next r
+End Sub
+
 ' ============================================================
 ' ЗАГРУЗКА КАТЕГОРИЙ
 ' ============================================================
