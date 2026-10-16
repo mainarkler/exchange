@@ -1,1 +1,11 @@
+' Код разместить в модуле UserForm, где находятся CommandButton1 и CheckBox1.
 
+Private Sub CommandButton1_Click()
+    BuildIssuerTable
+End Sub
+
+Private Sub CheckBox1_Click()
+    If Me.CheckBox1.Value Then
+        ExportCLCON2Overlimit
+    End If
+End Sub
