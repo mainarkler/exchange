@@ -254,6 +254,8 @@ Private Sub ExportSelectedIssuerHistory()
         Err.Raise vbObjectError + 2204, , "Не найдена папка с файлами VKR:" & vbCrLf & VKR_FOLDER
     End If
 
+    Set mHistory = CreateObject("Scripting.Dictionary")
+    mHistory.CompareMode = vbTextCompare
     Set outDates = CreateObject("Scripting.Dictionary")
     outDates.CompareMode = vbTextCompare
 
