@@ -149,6 +149,7 @@ Private Sub LoadIssuerNames()
     Dim lastRow As Long, r As Long
     Dim issuer As String, code As String, inn As String
     Dim openedSourceHere As Boolean, openedINNHere As Boolean
+    Dim errNumber As Long, errDescription As String
 
     On Error GoTo LoadErrorHandler
 
@@ -237,7 +238,6 @@ LoadExit:
     Exit Sub
 
 LoadErrorHandler:
-    Dim errNumber As Long, errDescription As String
     errNumber = Err.Number
     errDescription = Err.Description
     On Error Resume Next
@@ -262,6 +262,8 @@ Private Sub ExportSelectedIssuerHistory()
     Dim colINN As Long, colVKR As Long, colVKRDate As Long
     Dim lastRow As Long, r As Long
     Dim wsOut As Worksheet
+    Dim sortedDates() As Double
+    Dim i As Long, j As Long, tmp As Double
     Dim errNumber As Long, errDescription As String
 
     If mSelectedIssuers Is Nothing Or mSelectedIssuers.Count = 0 Then
@@ -350,8 +352,6 @@ Private Sub ExportSelectedIssuerHistory()
     wsOut.Cells(1, 2).Value = "Min vkr"
     wsOut.Cells(1, 3).Value = "Max vkr"
 
-    Dim sortedDates() As Double
-    Dim i As Long, j As Long, tmp As Double
     If outDates.Count > 0 Then
         ReDim sortedDates(0 To outDates.Count - 1)
         i = 0
