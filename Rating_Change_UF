@@ -1,1 +1,511 @@
+Option Explicit
 
+Private Const INN_ID_FILE As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\ИНН_id.xlsx"
+Private Const VKR_FOLDER As String = "V:\Commons.Risks\RiskReporting\Migration\Изменение ВКР\Файлы рейтинов"
+Private Const SOURCE_SHEET As String = "CLCRED2"
+Private Const RESULT_SHEET As String = "Rating_Hist"
+
+Private mIssuerNames As Object
+Private mIssuerINN As Object
+Private mSelectedIssuers As Object
+Private mINNByCode As Object
+Private mHistory As Object
+Private mAllDates As Object
+Private mBusy As Boolean
+
+Private Sub UserForm_Initialize()
+    On Error GoTo InitError
+
+    Set mIssuerNames = CreateObject("Scripting.Dictionary")
+    Set mIssuerINN = CreateObject("Scripting.Dictionary")
+    Set mSelectedIssuers = CreateObject("Scripting.Dictionary")
+    Set mINNByCode = CreateObject("Scripting.Dictionary")
+    Set mHistory = CreateObject("Scripting.Dictionary")
+    Set mAllDates = CreateObject("Scripting.Dictionary")
+
+    mIssuerNames.CompareMode = vbTextCompare
+    mIssuerINN.CompareMode = vbTextCompare
+    mSelectedIssuers.CompareMode = vbTextCompare
+    mINNByCode.CompareMode = vbTextCompare
+    mHistory.CompareMode = vbTextCompare
+    mAllDates.CompareMode = vbTextCompare
+
+    Me.ListBox1.Clear
+    LoadIssuerNames
+    Me.TextBox1.Value = Format$(DateSerial(Year(Date), 1, 1), "dd.mm.yyyy")
+    Me.TextBox2.Value = Format$(Date, "dd.mm.yyyy")
+    RefreshSuggestions
+    Exit Sub
+
+InitError:
+    MsgBox "Не удалось подготовить форму истории VKR:" & vbCrLf & _
+           Err.Number & " - " & Err.Description, vbCritical, "Rating History"
+End Sub
+
+Private Sub TextBox1_Change()
+    ' Нижняя граница диапазона дат; проверка выполняется перед выгрузкой.
+End Sub
+
+Private Sub TextBox2_Change()
+    ' Верхняя граница диапазона дат; проверка выполняется перед выгрузкой.
+End Sub
+
+Private Sub TextBox3_Change()
+    RefreshSuggestions
+End Sub
+
+Private Sub RefreshSuggestions()
+    Dim key As Variant
+    Dim searchText As String
+    Dim issuer As String
+
+    If mBusy Then Exit Sub
+    If mIssuerNames Is Nothing Then Exit Sub
+
+    searchText = UCase$(Trim$(CStr(Me.TextBox3.Value)))
+    Me.ListBox1.Clear
+
+    For Each key In mIssuerNames.Keys
+        issuer = CStr(key)
+        If Not mSelectedIssuers.Exists(issuer) Then
+            If Len(searchText) = 0 Or InStr(1, issuer, searchText, vbTextCompare) > 0 Then
+                Me.ListBox1.AddItem issuer
+            End If
+        End If
+    Next key
+End Sub
+
+Private Sub ListBox1_Click()
+    Dim issuer As String
+
+    If Me.ListBox1.ListIndex < 0 Then Exit Sub
+    issuer = Trim$(CStr(Me.ListBox1.List(Me.ListBox1.ListIndex)))
+    If Len(issuer) = 0 Then Exit Sub
+
+    If Not mSelectedIssuers.Exists(issuer) Then
+        mSelectedIssuers.Add issuer, True
+        AddIssuerToSelectedList issuer
+    End If
+
+    Me.TextBox3.Value = vbNullString
+    RefreshSuggestions
+End Sub
+
+Private Sub AddIssuerToSelectedList(ByVal issuer As String)
+    ' Если на форме предусмотрен ListBox2, отображаем выбранные эмитенты в нём.
+    ' Хранение выбранных эмитентов работает и без ListBox2.
+    On Error Resume Next
+    Me.Controls("ListBox2").AddItem issuer
+    On Error GoTo 0
+End Sub
+
+Private Sub CheckBox1_Click()
+    If Not Me.CheckBox1.Value Then Exit Sub
+
+    On Error GoTo ExportError
+    ExportSelectedIssuerHistory
+    Exit Sub
+
+ExportError:
+    MsgBox "Ошибка выгрузки истории VKR:" & vbCrLf & _
+           Err.Number & " - " & Err.Description, vbCritical, "Rating History"
+End Sub
+
+Private Sub LoadIssuerNames()
+    Dim sourcePath As String
+    Dim sourceWB As Workbook
+    Dim innWB As Workbook
+    Dim ws As Worksheet
+    Dim wsINN As Worksheet
+    Dim fd As FileDialog
+    Dim colIssuer As Long, colCode As Long
+    Dim colIssuerId As Long, colINN As Long
+    Dim lastRow As Long, r As Long
+    Dim issuer As String, code As String, inn As String
+    Dim openedSourceHere As Boolean, openedINNHere As Boolean
+
+    On Error GoTo LoadError
+
+    sourcePath = vbNullString
+    On Error Resume Next
+    sourcePath = Rating_model.SelectedSourceFilePath
+    On Error GoTo LoadError
+
+    If Len(Trim$(sourcePath)) = 0 Or Len(Dir(sourcePath)) = 0 Then
+        Set fd = Application.FileDialog(msoFileDialogFilePicker)
+        With fd
+            .Title = "Выберите основной файл с листом CLCRED2"
+            .AllowMultiSelect = False
+            .Filters.Clear
+            .Filters.Add "Excel files", "*.xlsx;*.xlsm;*.xls"
+            If .Show <> -1 Then Err.Raise vbObjectError + 2100, , "Файл-источник не выбран."
+            sourcePath = .SelectedItems(1)
+        End With
+        On Error Resume Next
+        Rating_model.SelectedSourceFilePath = sourcePath
+        On Error GoTo LoadError
+    End If
+
+    Set sourceWB = GetOpenWorkbook(sourcePath)
+    If sourceWB Is Nothing Then
+        Set sourceWB = Workbooks.Open(Filename:=sourcePath, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False)
+        openedSourceHere = True
+    End If
+
+    If Not WorksheetExists(sourceWB, SOURCE_SHEET) Then
+        Err.Raise vbObjectError + 2101, , "В файле-источнике отсутствует лист " & SOURCE_SHEET & "."
+    End If
+    Set ws = sourceWB.Worksheets(SOURCE_SHEET)
+    colIssuer = FindHeaderColumn(ws, "Issuer")
+    colCode = FindHeaderColumn(ws, "Code")
+    If colIssuer = 0 Or colCode = 0 Then
+        Err.Raise vbObjectError + 2102, , "На листе CLCRED2 должны быть столбцы Issuer и Code."
+    End If
+
+    If Len(Dir(INN_ID_FILE)) = 0 Then
+        Err.Raise vbObjectError + 2103, , "Не найден файл справочника ИНН:" & vbCrLf & INN_ID_FILE
+    End If
+    Set innWB = GetOpenWorkbook(INN_ID_FILE)
+    If innWB Is Nothing Then
+        Set innWB = Workbooks.Open(Filename:=INN_ID_FILE, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False)
+        openedINNHere = True
+    End If
+    Set wsINN = innWB.Worksheets(1)
+    colIssuerId = FindHeaderColumn(wsINN, "issuerId")
+    colINN = FindHeaderColumn(wsINN, "ИНН")
+    If colIssuerId = 0 Or colINN = 0 Then
+        Err.Raise vbObjectError + 2104, , "В справочнике ИНН_id.xlsx должны быть столбцы issuerId и ИНН."
+    End If
+
+    lastRow = wsINN.Cells(wsINN.Rows.Count, colIssuerId).End(xlUp).Row
+    For r = 2 To lastRow
+        code = Trim$(SafeText(wsINN.Cells(r, colIssuerId).Value))
+        inn = NormalizeINNValue(wsINN.Cells(r, colINN).Value)
+        If Len(code) > 0 And Len(inn) > 0 Then
+            If Not mINNByCode.Exists(code) Then mINNByCode.Add code, inn
+        End If
+    Next r
+
+    lastRow = ws.Cells(ws.Rows.Count, colIssuer).End(xlUp).Row
+    For r = 2 To lastRow
+        issuer = Trim$(SafeText(ws.Cells(r, colIssuer).Value))
+        code = Trim$(SafeText(ws.Cells(r, colCode).Value))
+        If Len(issuer) > 0 Then
+            If Not mIssuerNames.Exists(issuer) Then mIssuerNames.Add issuer, True
+            If Len(code) > 0 And mINNByCode.Exists(code) Then
+                inn = CStr(mINNByCode(code))
+                If Not mIssuerINN.Exists(issuer) Then mIssuerINN.Add issuer, inn
+            End If
+        End If
+    Next r
+
+    If mIssuerNames.Count = 0 Then
+        Err.Raise vbObjectError + 2105, , "На листе CLCRED2 не найдены эмитенты."
+    End If
+
+LoadExit:
+    On Error Resume Next
+    If openedINNHere Then innWB.Close SaveChanges:=False
+    If openedSourceHere Then sourceWB.Close SaveChanges:=False
+    On Error GoTo 0
+    Exit Sub
+
+LoadError:
+    Dim errNumber As Long, errDescription As String
+    errNumber = Err.Number
+    errDescription = Err.Description
+    On Error Resume Next
+    If openedINNHere Then innWB.Close SaveChanges:=False
+    If openedSourceHere Then sourceWB.Close SaveChanges:=False
+    On Error GoTo 0
+    Err.Raise errNumber, , errDescription
+End Sub
+
+Private Sub ExportSelectedIssuerHistory()
+    Dim dateFrom As Date, dateTo As Date
+    Dim wb As Workbook, ws As Worksheet
+    Dim fileName As String, fullPath As String
+    Dim selectedIssuer As Variant, dateKey As Variant
+    Dim issuerHistory As Object, dateDict As Object
+    Dim outDates As Object
+    Dim rowOut As Long, colOut As Long, lastCol As Long
+    Dim minVKR As Double, maxVKR As Double, vkrNumber As Double
+    Dim hasNumeric As Boolean, issuer As String, inn As String
+    Dim vkrDate As Double, vkr As String
+    Dim wasAlreadyOpen As Boolean
+    Dim colINN As Long, colVKR As Long, colVKRDate As Long
+    Dim lastRow As Long, r As Long
+    Dim wsOut As Worksheet
+    Dim errNumber As Long, errDescription As String
+
+    If mSelectedIssuers Is Nothing Or mSelectedIssuers.Count = 0 Then
+        Err.Raise vbObjectError + 2200, , "Сначала выберите хотя бы одного эмитента в ListBox1."
+    End If
+    If Not ParseUserDate(Me.TextBox1.Value, dateFrom) Then
+        Err.Raise vbObjectError + 2201, , "Введите корректную дату 'с' в TextBox1 (например, 01.01.2025)."
+    End If
+    If Not ParseUserDate(Me.TextBox2.Value, dateTo) Then
+        Err.Raise vbObjectError + 2202, , "Введите корректную дату 'по' в TextBox2 (например, 31.12.2025)."
+    End If
+    If dateFrom > dateTo Then
+        Err.Raise vbObjectError + 2203, , "Дата 'с' не может быть позже даты 'по'."
+    End If
+    If Len(Dir(VKR_FOLDER, vbDirectory)) = 0 Then
+        Err.Raise vbObjectError + 2204, , "Не найдена папка с файлами VKR:" & vbCrLf & VKR_FOLDER
+    End If
+
+    Set outDates = CreateObject("Scripting.Dictionary")
+    outDates.CompareMode = vbTextCompare
+
+    fileName = Dir(VKR_FOLDER & "\*.xls*")
+    Do While Len(fileName) > 0
+        If Left$(fileName, 2) <> "~$" Then
+            fullPath = VKR_FOLDER & "\" & fileName
+            Set wb = GetOpenWorkbook(fullPath)
+            wasAlreadyOpen = Not wb Is Nothing
+            If wb Is Nothing Then
+                Set wb = Workbooks.Open(Filename:=fullPath, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False)
+            End If
+
+            Set ws = wb.Worksheets(1)
+            colINN = FindHeaderColumn(ws, "inn")
+            colVKR = FindHeaderColumn(ws, "vkr")
+            colVKRDate = FindHeaderColumn(ws, "vkr_date")
+            If colINN = 0 Or colVKR = 0 Or colVKRDate = 0 Then
+                If Not wasAlreadyOpen Then wb.Close SaveChanges:=False
+                Err.Raise vbObjectError + 2205, , "В файле VKR отсутствует один из столбцов inn, vkr, vkr_date:" & vbCrLf & fullPath
+            End If
+
+            lastRow = ws.Cells(ws.Rows.Count, colINN).End(xlUp).Row
+            For r = 2 To lastRow
+                inn = NormalizeINNValue(ws.Cells(r, colINN).Value)
+                If Len(inn) > 0 Then
+                    If IsSelectedINN(inn) Then
+                        If ParseVKRDate(ws.Cells(r, colVKRDate).Value, vkrDate) Then
+                            If vkrDate >= CDbl(dateFrom) And vkrDate < CDbl(dateTo) + 1 Then
+                                vkr = Trim$(SafeText(ws.Cells(r, colVKR).Value))
+                                If Len(vkr) > 0 Then
+                                    issuer = IssuerForINN(inn)
+                                    If Len(issuer) > 0 Then
+                                        If Not mHistory.Exists(issuer) Then
+                                            Set issuerHistory = CreateObject("Scripting.Dictionary")
+                                            issuerHistory.CompareMode = vbTextCompare
+                                            mHistory.Add issuer, issuerHistory
+                                        Else
+                                            Set issuerHistory = mHistory(issuer)
+                                        End If
+                                        dateKey = CStr(CLng(Int(vkrDate)))
+                                        issuerHistory(dateKey) = vkr
+                                        If Not outDates.Exists(dateKey) Then outDates.Add dateKey, CDbl(Int(vkrDate))
+                                    End If
+                                End If
+                            End If
+                        End If
+                    End If
+                End If
+            Next r
+
+            If Not wasAlreadyOpen Then wb.Close SaveChanges:=False
+            Set wb = Nothing
+        End If
+        fileName = Dir()
+    Loop
+
+    If Not WorksheetExists(ThisWorkbook, RESULT_SHEET) Then
+        Set wsOut = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count))
+        wsOut.Name = RESULT_SHEET
+    Else
+        Set wsOut = ThisWorkbook.Worksheets(RESULT_SHEET)
+    End If
+    wsOut.Cells.Clear
+    wsOut.Cells(1, 1).Value = "Issuer"
+    wsOut.Cells(1, 2).Value = "Min vkr"
+    wsOut.Cells(1, 3).Value = "Max vkr"
+
+    Dim sortedDates() As Double
+    Dim i As Long, j As Long, tmp As Double
+    If outDates.Count > 0 Then
+        ReDim sortedDates(0 To outDates.Count - 1)
+        i = 0
+        For Each dateKey In outDates.Keys
+            sortedDates(i) = CDbl(outDates(dateKey))
+            i = i + 1
+        Next dateKey
+        For i = LBound(sortedDates) To UBound(sortedDates) - 1
+            For j = i + 1 To UBound(sortedDates)
+                If sortedDates(j) < sortedDates(i) Then
+                    tmp = sortedDates(i)
+                    sortedDates(i) = sortedDates(j)
+                    sortedDates(j) = tmp
+                End If
+            Next j
+        Next i
+        For i = LBound(sortedDates) To UBound(sortedDates)
+            wsOut.Cells(1, i + 4).Value = CDate(sortedDates(i))
+            wsOut.Cells(1, i + 4).NumberFormat = "dd.mm.yyyy"
+        Next i
+    End If
+
+    rowOut = 2
+    For Each selectedIssuer In mSelectedIssuers.Keys
+        issuer = CStr(selectedIssuer)
+        wsOut.Cells(rowOut, 1).Value = issuer
+        hasNumeric = False
+        If mHistory.Exists(issuer) Then
+            Set issuerHistory = mHistory(issuer)
+            For Each dateKey In issuerHistory.Keys
+                If IsNumeric(issuerHistory(dateKey)) Then
+                    vkrNumber = CDbl(issuerHistory(dateKey))
+                    If Not hasNumeric Then
+                        minVKR = vkrNumber
+                        maxVKR = vkrNumber
+                        hasNumeric = True
+                    Else
+                        If vkrNumber < minVKR Then minVKR = vkrNumber
+                        If vkrNumber > maxVKR Then maxVKR = vkrNumber
+                    End If
+                End If
+            Next dateKey
+            If hasNumeric Then
+                wsOut.Cells(rowOut, 2).Value = minVKR
+                wsOut.Cells(rowOut, 3).Value = maxVKR
+            End If
+            For i = LBoundSafeDates(outDates) To UBoundSafeDates(outDates)
+                colOut = i + 4
+                dateKey = CStr(CLng(sortedDates(i)))
+                If issuerHistory.Exists(dateKey) Then wsOut.Cells(rowOut, colOut).Value = issuerHistory(dateKey)
+            Next i
+        End If
+        rowOut = rowOut + 1
+    Next selectedIssuer
+
+    With wsOut
+        .Rows(1).Font.Bold = True
+        .Columns("A:" & ColumnLetter(Application.Max(3, outDates.Count + 3))).AutoFit
+        .Range(.Cells(2, 2), .Cells(rowOut - 1, 3)).NumberFormat = "0.##"
+    End With
+    MsgBox "История VKR выгружена. Эмитентов: " & mSelectedIssuers.Count & _
+           "; дат: " & outDates.Count & ".", vbInformation, "Rating History"
+End Sub
+
+Private Function IsSelectedINN(ByVal inn As String) As Boolean
+    Dim issuer As Variant
+    IsSelectedINN = False
+    For Each issuer In mSelectedIssuers.Keys
+        If mIssuerINN.Exists(CStr(issuer)) Then
+            If StrComp(CStr(mIssuerINN(CStr(issuer))), inn, vbTextCompare) = 0 Then
+                IsSelectedINN = True
+                Exit Function
+            End If
+        End If
+    Next issuer
+End Function
+
+Private Function IssuerForINN(ByVal inn As String) As String
+    Dim issuer As Variant
+    For Each issuer In mSelectedIssuers.Keys
+        If mIssuerINN.Exists(CStr(issuer)) Then
+            If StrComp(CStr(mIssuerINN(CStr(issuer))), inn, vbTextCompare) = 0 Then
+                IssuerForINN = CStr(issuer)
+                Exit Function
+            End If
+        End If
+    Next issuer
+End Function
+
+Private Function FindHeaderColumn(ByVal ws As Worksheet, ByVal headerName As String) As Long
+    Dim lastCol As Long, c As Long
+    lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    For c = 1 To lastCol
+        If StrComp(Trim$(SafeText(ws.Cells(1, c).Value)), headerName, vbTextCompare) = 0 Then
+            FindHeaderColumn = c
+            Exit Function
+        End If
+    Next c
+End Function
+
+Private Function NormalizeINNValue(ByVal value As Variant) As String
+    Dim s As String
+    s = SafeText(value)
+    s = Replace(s, " ", "")
+    s = Replace(s, Chr(160), "")
+    s = Replace(s, "-", "")
+    s = Replace(s, ".", "")
+    NormalizeINNValue = Trim$(s)
+End Function
+
+Private Function SafeText(ByVal value As Variant) As String
+    If IsError(value) Or IsNull(value) Or IsEmpty(value) Then
+        SafeText = vbNullString
+    Else
+        SafeText = CStr(value)
+    End If
+End Function
+
+Private Function ParseVKRDate(ByVal value As Variant, ByRef parsedDate As Double) As Boolean
+    Dim s As String, parts() As String
+    Dim d As Long, m As Long, y As Long
+    On Error GoTo InvalidDate
+    ParseVKRDate = False
+    If IsError(value) Or IsEmpty(value) Or IsNull(value) Then Exit Function
+    If VarType(value) <> vbString And IsNumeric(value) Then
+        If CDbl(value) > 0 Then
+            parsedDate = CDbl(value)
+            ParseVKRDate = True
+        End If
+        Exit Function
+    End If
+    s = Trim$(Replace(SafeText(value), Chr(160), " "))
+    If Len(s) = 0 Then Exit Function
+    s = Replace(s, "-", "/")
+    s = Replace(s, ".", "/")
+    parts = Split(s, "/")
+    If UBound(parts) <> 2 Then Exit Function
+    If Not IsNumeric(parts(0)) Or Not IsNumeric(parts(1)) Or Not IsNumeric(parts(2)) Then Exit Function
+    d = CLng(parts(0)): m = CLng(parts(1)): y = CLng(parts(2))
+    If y < 100 Or d < 1 Or d > 31 Or m < 1 Or m > 12 Then Exit Function
+    parsedDate = CDbl(DateSerial(y, m, d))
+    If Day(CDate(parsedDate)) <> d Or Month(CDate(parsedDate)) <> m Or Year(CDate(parsedDate)) <> y Then Exit Function
+    ParseVKRDate = True
+    Exit Function
+InvalidDate:
+    ParseVKRDate = False
+End Function
+
+Private Function ParseUserDate(ByVal value As Variant, ByRef parsedDate As Date) As Boolean
+    Dim serial As Double
+    If ParseVKRDate(value, serial) Then
+        parsedDate = DateSerial(Year(CDate(serial)), Month(CDate(serial)), Day(CDate(serial)))
+        ParseUserDate = True
+    End If
+End Function
+
+Private Function GetOpenWorkbook(ByVal fullPath As String) As Workbook
+    Dim wb As Workbook
+    For Each wb In Application.Workbooks
+        If StrComp(wb.FullName, fullPath, vbTextCompare) = 0 Then
+            Set GetOpenWorkbook = wb
+            Exit Function
+        End If
+    Next wb
+End Function
+
+Private Function WorksheetExists(ByVal wb As Workbook, ByVal sheetName As String) As Boolean
+    Dim ws As Worksheet
+    On Error Resume Next
+    Set ws = wb.Worksheets(sheetName)
+    On Error GoTo 0
+    WorksheetExists = Not ws Is Nothing
+End Function
+
+Private Function ColumnLetter(ByVal columnNumber As Long) As String
+    ColumnLetter = Split(Cells(1, columnNumber).Address(False, False), "1")(0)
+End Function
+
+Private Function LBoundSafeDates(ByVal dict As Object) As Long
+    If dict.Count > 0 Then LBoundSafeDates = 0 Else LBoundSafeDates = 1
+End Function
+
+Private Function UBoundSafeDates(ByVal dict As Object) As Long
+    If dict.Count > 0 Then UBoundSafeDates = dict.Count - 1 Else UBoundSafeDates = 0
+End Function
