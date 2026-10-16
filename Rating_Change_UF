@@ -410,7 +410,7 @@ Private Sub ExportSelectedIssuerHistory()
     With wsOut
         .Rows(1).Font.Bold = True
         .Columns("A:" & ColumnLetter(Application.Max(3, outDates.Count + 3))).AutoFit
-        .Range(.Cells(2, 2), .Cells(rowOut - 1, 3)).NumberFormat = "0.##"
+        .Range(.Cells(2, 2), .Cells(rowOut - 1, 3)).NumberFormat = "0"
     End With
     MsgBox "История VKR выгружена. Эмитентов: " & mSelectedIssuers.Count & _
            "; дат: " & outDates.Count & ".", vbInformation, "Rating History"
