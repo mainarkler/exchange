@@ -1,7 +1,11 @@
-' Код разместить в модуле UserForm, где находятся CommandButton1 и CheckBox1.
+' Код разместить в модуле UserForm, где находятся CommandButton1, CommandButton2 и CheckBox1.
 
 Private Sub CommandButton1_Click()
     BuildIssuerTable
+End Sub
+
+Private Sub CommandButton2_Click()
+    Rating_Hist.Show
 End Sub
 
 Private Sub CheckBox1_Click()
