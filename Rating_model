@@ -1351,3 +1351,37 @@ Private Function SheetExists( _
     On Error GoTo 0
     SheetExists = Not ws Is Nothing
 End Function
+
+' ============================================================
+' АВТОЗАПУСК ПРИ ОТКРЫТИИ КНИГИ
+' ============================================================
+Public Sub Auto_Open()
+    Dim sheetNames As Variant
+    Dim sheetName As Variant
+    Dim ws As Worksheet
+
+    On Error GoTo OpenError
+    Application.ScreenUpdating = False
+
+    sheetNames = Array("Sheet1", "Rating_Hist", "CLCON2_Overlimit")
+    For Each sheetName In sheetNames
+        Set ws = Nothing
+        On Error Resume Next
+        Set ws = ThisWorkbook.Worksheets(CStr(sheetName))
+        On Error GoTo OpenError
+
+        If Not ws Is Nothing Then
+            ws.UsedRange.ClearContents
+        End If
+    Next sheetName
+
+    Application.ScreenUpdating = True
+    Rating_Form.Show
+    Exit Sub
+
+OpenError:
+    Application.ScreenUpdating = True
+    MsgBox "Ошибка при подготовке книги к работе:" & vbCrLf & _
+           Err.Number & " - " & Err.Description, vbExclamation, "Rating"
+End Sub
+
