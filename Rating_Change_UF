@@ -128,7 +128,7 @@ Private Sub LoadIssuerNames()
 
     sourcePath = vbNullString
     On Error Resume Next
-    sourcePath = Rating_model.SelectedSourceFilePath
+    sourcePath = SelectedSourceFilePath
     On Error GoTo LoadError
 
     If Len(Trim$(sourcePath)) = 0 Or Len(Dir(sourcePath)) = 0 Then
@@ -142,7 +142,7 @@ Private Sub LoadIssuerNames()
             sourcePath = .SelectedItems(1)
         End With
         On Error Resume Next
-        Rating_model.SelectedSourceFilePath = sourcePath
+        SelectedSourceFilePath = sourcePath
         On Error GoTo LoadError
     End If
 
